@@ -145,14 +145,15 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
     fun simulateSampleUpiAlert() {
         viewModelScope.launch {
             val samples = listOf(
-                Triple("Paid to Blinkit", "Ã¢â€šÂ¹340.00 paid via UPI to Blinkit Groceries", "GPay"),
-                Triple("Paid to BookMyShow", "Sent Ã¢â€šÂ¹520.00 to BookMyShow Entertainment", "PhonePe"),
-                Triple("Paid to Udemy", "Ã¢â€šÂ¹499.00 debited for Udemy Course", "HDFC"),
-                Triple("Bajaj Finance EMI", "Ã¢â€šÂ¹2,450.00 debited towards Bajaj Finance EMI", "ICICI"),
-                Triple("Zerodha Broking", "Ã¢â€šÂ¹5,000.00 paid to Zerodha Mutual Fund SIP", "GPay")
+                Triple("Paid to Blinkit", "₹340.00 paid via UPI to Blinkit Groceries", "GPay"),
+                Triple("Paid to BookMyShow", "Sent ₹520.00 to BookMyShow Entertainment", "PhonePe"),
+                Triple("Paid to Udemy", "₹499.00 debited for Udemy Course", "HDFC"),
+                Triple("Bajaj Finance EMI", "₹2,450.00 debited towards Bajaj Finance EMI", "ICICI"),
+                Triple("Zerodha Broking", "₹5,000.00 paid to Zerodha Mutual Fund SIP", "GPay")
             )
             val pick = samples.random()
-            val parsed = TransactionParser.parse(pick.first, pick.second, now) ?: return@launch
+            val parsed = TransactionParser.parse(pick.first, pick.second) ?: return@launch
+            val now = System.currentTimeMillis()
             dao.insertTransactionIgnoreDuplicate(
                 TransactionEntity(
                     amount = parsed.amount,
