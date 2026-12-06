@@ -1,4 +1,4 @@
-﻿package com.sopan11789.hisab.ui
+package com.sopan11789.hisab.ui
 
 import android.app.Application
 import android.content.ComponentName
@@ -152,7 +152,8 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
                 Triple("Zerodha Broking", "₹5,000.00 paid to Zerodha Mutual Fund SIP", "GPay")
             )
             val pick = samples.random()
-            val parsed = TransactionParser.parse(pick.first, pick.second) ?: return@launch
+            val now = System.currentTimeMillis()
+            val parsed = TransactionParser.parse(pick.first, pick.second, now) ?: return@launch
             val now = System.currentTimeMillis()
             dao.insertTransactionIgnoreDuplicate(
                 TransactionEntity(

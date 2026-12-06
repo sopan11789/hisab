@@ -13,25 +13,21 @@ class HisabNotificationService : NotificationListenerService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val ALLOWED_PACKAGES = setOf(
-        "com.google.android.apps.nbu.paisa.user",
-        "com.phonepe.app",
-        "net.one97.paytm",
-        "in.org.npci.upiapp",
-        "in.amazon.mShop.android.shopping",
-        "com.dreamplug.androidapp",
-        "com.csam.icici.bank.imobile",
-        "com.snapwork.hdfc",
-        "com.sbi.lotusintouch",
-        "com.axis.mobile",
-        "com.msf.kbank.mobile",
-        "com.google.android.apps.messaging",
-        "com.samsung.android.messaging"
+    private val IGNORED_PACKAGES = setOf(
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        "org.telegram.messenger",
+        "com.instagram.android",
+        "com.facebook.orca",
+        "com.snapchat.android",
+        "com.discord",
+        "com.sopan11789.hisab"
     )
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val pkg = sbn?.packageName ?: return
-        if (pkg !in ALLOWED_PACKAGES) return
+        if (pkg in IGNORED_PACKAGES) return
+        if (sbn.isOngoing) return
 
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
@@ -89,7 +85,9 @@ class HisabNotificationService : NotificationListenerService() {
         pkg.contains("hdfc") -> "HDFC"
         pkg.contains("icici") -> "ICICI"
         pkg.contains("sbi") -> "SBI"
-        pkg.contains("messaging") -> "Bank SMS"
-        else -> "UPI"
+        pkg.contains("axis") -> "Axis"
+        pkg.contains("kotak") -> "Kotak"
+        pkg.contains("mms") || pkg.contains("messaging") -> "Bank SMS"
+        else -> "UPI / Bank"
     }
 }

@@ -1,4 +1,4 @@
-﻿package com.sopan11789.hisab.data
+package com.sopan11789.hisab.data
 
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
@@ -17,10 +17,10 @@ interface HisabDao {
     @Query("SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 150")
     fun observeRecentTransactions(): Flow<List<TransactionEntity>>
 
-    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND category NOT IN ('SHARES_MF', 'INVESTMENT') AND timestamp >= :startOfDay")
+    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= :startOfDay")
     fun observeTodaySpendOnly(startOfDay: Long): Flow<Double>
 
-    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND category NOT IN ('SHARES_MF', 'INVESTMENT') AND timestamp >= :startOfMonth")
+    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= :startOfMonth")
     fun observeMonthSpendOnly(startOfMonth: Long): Flow<Double>
 
     @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND category IN ('SHARES_MF', 'INVESTMENT') AND timestamp >= :startOfMonth")

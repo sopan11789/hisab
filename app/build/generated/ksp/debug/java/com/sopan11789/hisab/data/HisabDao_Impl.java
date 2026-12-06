@@ -328,7 +328,7 @@ public final class HisabDao_Impl implements HisabDao {
 
   @Override
   public Flow<Double> observeTodaySpendOnly(final long startOfDay) {
-    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND category NOT IN ('SHARES_MF', 'INVESTMENT') AND timestamp >= ?";
+    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= ?";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
     _statement.bindLong(_argIndex, startOfDay);
@@ -361,7 +361,7 @@ public final class HisabDao_Impl implements HisabDao {
 
   @Override
   public Flow<Double> observeMonthSpendOnly(final long startOfMonth) {
-    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND category NOT IN ('SHARES_MF', 'INVESTMENT') AND timestamp >= ?";
+    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= ?";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
     int _argIndex = 1;
     _statement.bindLong(_argIndex, startOfMonth);

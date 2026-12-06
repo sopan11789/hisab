@@ -1,4 +1,4 @@
-﻿package com.sopan11789.hisab.parser
+package com.sopan11789.hisab.parser
 
 import com.sopan11789.hisab.data.TxCategory
 import com.sopan11789.hisab.data.TxType
@@ -67,7 +67,7 @@ object TransactionParser {
 
         val type = when {
             isSelf -> TxType.SELF_TRANSFER
-            isDebit && !isCredit -> TxType.DEBIT
+            isDebit -> TxType.DEBIT
             isCredit && !isDebit -> TxType.CREDIT
             lower.contains("paid") || lower.contains("sent") -> TxType.DEBIT
             else -> return null
