@@ -145,11 +145,11 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
     fun simulateSampleUpiAlert() {
         viewModelScope.launch {
             val samples = listOf(
-                Triple("Paid to Blinkit", "â‚¹340.00 paid via UPI to Blinkit Groceries", "GPay"),
-                Triple("Paid to BookMyShow", "Sent â‚¹520.00 to BookMyShow Entertainment", "PhonePe"),
-                Triple("Paid to Udemy", "â‚¹499.00 debited for Udemy Course", "HDFC"),
-                Triple("Bajaj Finance EMI", "â‚¹2,450.00 debited towards Bajaj Finance EMI", "ICICI"),
-                Triple("Zerodha Broking", "â‚¹5,000.00 paid to Zerodha Mutual Fund SIP", "GPay")
+                Triple("Paid to Blinkit", "Ã¢â€šÂ¹340.00 paid via UPI to Blinkit Groceries", "GPay"),
+                Triple("Paid to BookMyShow", "Sent Ã¢â€šÂ¹520.00 to BookMyShow Entertainment", "PhonePe"),
+                Triple("Paid to Udemy", "Ã¢â€šÂ¹499.00 debited for Udemy Course", "HDFC"),
+                Triple("Bajaj Finance EMI", "Ã¢â€šÂ¹2,450.00 debited towards Bajaj Finance EMI", "ICICI"),
+                Triple("Zerodha Broking", "Ã¢â€šÂ¹5,000.00 paid to Zerodha Mutual Fund SIP", "GPay")
             )
             val pick = samples.random()
             val parsed = TransactionParser.parse(pick.first, pick.second, now) ?: return@launch
