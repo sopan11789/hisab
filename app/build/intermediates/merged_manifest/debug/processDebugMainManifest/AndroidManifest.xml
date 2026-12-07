@@ -9,7 +9,6 @@
         android:targetSdkVersion="35" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.READ_SMS" />
 
     <permission
         android:name="com.sopan11789.hisab.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"

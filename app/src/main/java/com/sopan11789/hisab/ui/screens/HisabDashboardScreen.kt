@@ -1,4 +1,4 @@
-﻿package com.sopan11789.hisab.ui.screens
+package com.sopan11789.hisab.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
@@ -47,7 +47,7 @@ fun HisabDashboardScreen(
     onChangeCategory: (TransactionEntity, TxCategory) -> Unit,
     onSelectFilterCategory: (TxCategory?) -> Unit,
     onSelectTxType: (TxType) -> Unit,
-    onRefreshSms: () -> Unit,
+    onRefreshStatus: () -> Unit,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onClearSyncMessage: () -> Unit
@@ -92,19 +92,12 @@ fun HisabDashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onRefreshSms, enabled = !state.isSyncing) {
-                        if (state.isSyncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh & Sync SMS",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                    IconButton(onClick = onRefreshStatus) {
+                        Icon(
+                            imageVector = if (state.isListenerEnabled) Icons.Rounded.VerifiedUser else Icons.Rounded.NotificationsActive,
+                            contentDescription = "Check Live UPI Listener",
+                            tint = if (state.isListenerEnabled) Color(0xFF0F6B58) else MaterialTheme.colorScheme.error
+                        )
                     }
                     IconButton(onClick = { showBudgetDialog = true }) {
                         Icon(
@@ -203,15 +196,12 @@ fun HisabDashboardScreen(
                 }
             }
 
-            if (!state.isListenerEnabled || !state.isSmsPermissionGranted) {
+            if (!state.isListenerEnabled) {
                 item {
                     AutoCaptureSetupCard(
-                        isListenerEnabled = state.isListenerEnabled,
-                        isSmsGranted = state.isSmsPermissionGranted,
                         onEnableNotificationClick = {
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        },
-                        onEnableSmsClick = onRefreshSms
+                        }
                     )
                 }
             }
@@ -262,7 +252,7 @@ fun HisabDashboardScreen(
                     EmptyTransactionsCard(
                         monthLabel = state.selectedMonthLabel,
                         isCredit = state.selectedTxType == TxType.CREDIT,
-                        onSyncClick = onRefreshSms
+                        onEnableClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, isListenerEnabled = state.isListenerEnabled
                     )
                 }
             } else {

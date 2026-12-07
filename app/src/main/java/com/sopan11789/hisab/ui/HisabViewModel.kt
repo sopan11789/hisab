@@ -1,13 +1,9 @@
 ﻿package com.sopan11789.hisab.ui
 
-import android.Manifest
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.provider.Settings
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sopan11789.hisab.data.*
@@ -39,8 +35,6 @@ data class HisabUiState(
     val isOverMonthlyBudget: Boolean = false,
     val overBudgetAmount: Double = 0.0,
     val isListenerEnabled: Boolean = false,
-    val isSmsPermissionGranted: Boolean = false,
-    val isSyncing: Boolean = false,
     val lastSyncMessage: String? = null,
     val selectedFilterCategory: TxCategory? = null,
     val categoryTotals: List<CategoryTotal> = emptyList(),
@@ -58,9 +52,7 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedTxType = MutableStateFlow(TxType.DEBIT)
     private val _monthlyBudget = MutableStateFlow(prefs.getFloat("monthly_budget", 15000f).toDouble())
     private val _listenerEnabled = MutableStateFlow(checkNotificationAccess(application))
-    private val _smsGranted = MutableStateFlow(checkSmsPermission(application))
     private val _selectedCategory = MutableStateFlow<TxCategory?>(null)
-    private val _isSyncing = MutableStateFlow(false)
     private val _lastSyncMessage = MutableStateFlow<String?>(null)
 
     private val monthFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
@@ -105,9 +97,7 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         monthDataFlow,
         dao.observeActiveSubscriptions(),
         _listenerEnabled,
-        _smsGranted,
         _selectedCategory,
-        _isSyncing,
         _lastSyncMessage
     ) { values ->
         val ym = values[0] as YearMonth
@@ -118,10 +108,8 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         @Suppress("UNCHECKED_CAST")
         val subs = values[5] as List<SubscriptionEntity>
         val listenerOk = values[6] as Boolean
-        val smsOk = values[7] as Boolean
-        val filterCat = values[8] as TxCategory?
-        val syncing = values[9] as Boolean
-        val syncMsg = values[10] as String?
+        val filterCat = values[7] as TxCategory?
+        val syncMsg = values[8] as String?
 
         val filteredTxs = if (filterCat == null) bundle.txs else bundle.txs.filter { it.category == filterCat }
 
@@ -151,8 +139,6 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
             isOverMonthlyBudget = bundle.debitTotal > budget,
             overBudgetAmount = max(0.0, bundle.debitTotal - budget),
             isListenerEnabled = listenerOk,
-            isSmsPermissionGranted = smsOk,
-            isSyncing = syncing,
             lastSyncMessage = syncMsg,
             selectedFilterCategory = filterCat,
             categoryTotals = bundle.categories,
@@ -163,12 +149,11 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            if (!prefs.getBoolean("v6_debit_credit_migrated", false)) {
+            if (!prefs.getBoolean("v7_upi_only_migrated", false)) {
                 dao.clearAllTransactions()
                 dao.clearAllSubscriptions()
-                prefs.edit().putBoolean("v6_debit_credit_migrated", true).apply()
+                prefs.edit().putBoolean("v7_upi_only_migrated", true).apply()
             }
-            syncSmsInbox(silent = true)
         }
     }
 
@@ -182,7 +167,6 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
     fun previousMonth() {
         _selectedCategory.value = null
         _selectedMonth.value = _selectedMonth.value.minusMonths(1)
-        syncSmsInbox(silent = true)
     }
 
     fun nextMonth() {
@@ -190,7 +174,6 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         if (_selectedMonth.value.isBefore(current)) {
             _selectedCategory.value = null
             _selectedMonth.value = _selectedMonth.value.plusMonths(1)
-            syncSmsInbox(silent = true)
         }
     }
 
@@ -198,74 +181,14 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         _selectedCategory.value = if (_selectedCategory.value == category) null else category
     }
 
-    fun refreshPermissionsAndSync() {
-        val app = getApplication<Application>()
-        _listenerEnabled.value = checkNotificationAccess(app)
-        _smsGranted.value = checkSmsPermission(app)
-        syncSmsInbox(silent = false)
-    }
-
-    fun syncSmsInbox(silent: Boolean = false) {
-        val app = getApplication<Application>()
-        val hasSms = checkSmsPermission(app)
-        _smsGranted.value = hasSms
-        if (!hasSms) {
-            if (!silent) _lastSyncMessage.value = "Grant SMS permission to sync inbox messages"
-            return
-        }
-
-        viewModelScope.launch(Dispatchers.IO) {
-            _isSyncing.value = true
-            var addedCount = 0
-            try {
-                val (startMs, endMs) = monthRangeMs(_selectedMonth.value)
-                val uri = Uri.parse("content://sms/inbox")
-                val projection = arrayOf("address", "body", "date")
-                val selection = "date >= ? AND date < ?"
-                val selectionArgs = arrayOf(startMs.toString(), endMs.toString())
-
-                app.contentResolver.query(uri, projection, selection, selectionArgs, "date DESC")?.use { cursor ->
-                    val addrIdx = cursor.getColumnIndex("address")
-                    val bodyIdx = cursor.getColumnIndex("body")
-                    val dateIdx = cursor.getColumnIndex("date")
-
-                    while (cursor.moveToNext()) {
-                        val sender = if (addrIdx >= 0) cursor.getString(addrIdx).orEmpty() else ""
-                        val body = if (bodyIdx >= 0) cursor.getString(bodyIdx).orEmpty() else ""
-                        val dateMs = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
-
-                        val parsed = TransactionParser.parse(sender, body, dateMs) ?: continue
-                        if (parsed.type != TxType.DEBIT && parsed.type != TxType.CREDIT) continue
-
-                        val tx = TransactionEntity(
-                            amount = parsed.amount,
-                            merchant = parsed.merchant,
-                            normalizedKey = parsed.normalizedKey,
-                            type = parsed.type,
-                            category = parsed.category,
-                            sourceApp = if (sender.isNotBlank()) "SMS ($sender)" else "Bank SMS",
-                            rawSnippet = "$sender: $body".take(180),
-                            timestamp = dateMs,
-                            dedupHash = parsed.dedupHash,
-                            isSubscription = parsed.isKnownSubscription
-                        )
-                        val insertedId = dao.insertTransactionIgnoreDuplicate(tx)
-                        if (insertedId != -1L) {
-                            addedCount++
-                        }
-                    }
-                }
-                if (!silent) {
-                    _lastSyncMessage.value = if (addedCount > 0) {
-                        "Synced $addedCount new item(s) for ${_selectedMonth.value.format(monthFormatter)}"
-                    } else {
-                        "Up to date for ${_selectedMonth.value.format(monthFormatter)}"
-                    }
-                }
-            } catch (_: Exception) {
-                if (!silent) _lastSyncMessage.value = "Could not read SMS inbox"
-            } finally {
-                _isSyncing.value = false
+    fun refreshListenerStatus(showFeedback: Boolean = false) {
+        val enabled = checkNotificationAccess(getApplication())
+        _listenerEnabled.value = enabled
+        if (showFeedback) {
+            _lastSyncMessage.value = if (enabled) {
+                "Live UPI listener active (GPay, PhonePe, Paytm, BHIM)"
+            } else {
+                "Enable Notification Access to capture live UPI payments"
             }
         }
     }
@@ -313,9 +236,5 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         val cn = ComponentName(context, HisabNotificationService::class.java)
         val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
         return flat?.contains(cn.flattenToString()) == true
-    }
-
-    private fun checkSmsPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
     }
 }
