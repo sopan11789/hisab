@@ -1,22 +1,33 @@
-package com.sopan11789.hisab.ui
+﻿package com.sopan11789.hisab.ui
 
+import android.Manifest
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sopan11789.hisab.data.*
 import com.sopan11789.hisab.parser.HisabNotificationService
 import com.sopan11789.hisab.parser.TransactionParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.max
 
 data class HisabUiState(
+    val selectedMonthLabel: String = "",
+    val isCurrentMonth: Boolean = true,
+    val canGoNextMonth: Boolean = false,
     val monthlyBudget: Double = 15000.0,
     val spentToday: Double = 0.0,
     val spentThisMonth: Double = 0.0,
@@ -26,63 +37,102 @@ data class HisabUiState(
     val isOverMonthlyBudget: Boolean = false,
     val overBudgetAmount: Double = 0.0,
     val isListenerEnabled: Boolean = false,
+    val isSmsPermissionGranted: Boolean = false,
+    val isSyncing: Boolean = false,
+    val lastSyncMessage: String? = null,
     val selectedFilterCategory: TxCategory? = null,
     val categoryTotals: List<CategoryTotal> = emptyList(),
     val transactions: List<TransactionEntity> = emptyList(),
     val subscriptions: List<SubscriptionEntity> = emptyList()
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HisabViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("hisab_prefs", Context.MODE_PRIVATE)
     private val dao = HisabDatabase.getInstance(application).hisabDao()
 
+    private val _selectedMonth = MutableStateFlow(YearMonth.now())
     private val _monthlyBudget = MutableStateFlow(prefs.getFloat("monthly_budget", 15000f).toDouble())
     private val _listenerEnabled = MutableStateFlow(checkNotificationAccess(application))
+    private val _smsGranted = MutableStateFlow(checkSmsPermission(application))
     private val _selectedCategory = MutableStateFlow<TxCategory?>(null)
+    private val _isSyncing = MutableStateFlow(false)
+    private val _lastSyncMessage = MutableStateFlow<String?>(null)
+
+    private val monthFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
 
     private val startOfTodayMs: Long
         get() = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-    private val startOfMonthMs: Long
-        get() = LocalDate.now().withDayOfMonth(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private fun monthRangeMs(ym: YearMonth): Pair<Long, Long> {
+        val zone = ZoneId.systemDefault()
+        val start = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = ym.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return start to end
+    }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    private val monthDataFlow = _selectedMonth.flatMapLatest { ym ->
+        val (startMs, endMs) = monthRangeMs(ym)
+        combine(
+            dao.observeMonthSpendInRange(startMs, endMs),
+            dao.observeMonthInvestedInRange(startMs, endMs),
+            dao.observeCategoryTotalsInRange(startMs, endMs),
+            dao.observeTransactionsInRange(startMs, endMs)
+        ) { spend, invested, cats, txs ->
+            Quad(spend, invested, cats, txs)
+        }
+    }
 
     val uiState: StateFlow<HisabUiState> = combine(
+        _selectedMonth,
         _monthlyBudget,
         dao.observeTodaySpendOnly(startOfTodayMs),
-        dao.observeMonthSpendOnly(startOfMonthMs),
-        dao.observeMonthInvested(startOfMonthMs),
-        dao.observeMonthlyCategoryTotals(startOfMonthMs),
-        dao.observeRecentTransactions(),
+        monthDataFlow,
         dao.observeActiveSubscriptions(),
         _listenerEnabled,
-        _selectedCategory
+        _smsGranted,
+        _selectedCategory,
+        _isSyncing,
+        _lastSyncMessage
     ) { values ->
-        val budget = values[0] as Double
-        val todaySpent = values[1] as Double
-        val monthSpent = values[2] as Double
-        val monthInvested = values[3] as Double
+        val ym = values[0] as YearMonth
+        val budget = values[1] as Double
+        val todaySpent = values[2] as Double
         @Suppress("UNCHECKED_CAST")
-        val catTotals = values[4] as List<CategoryTotal>
+        val quad = values[3] as Quad<Double, Double, List<CategoryTotal>, List<TransactionEntity>>
         @Suppress("UNCHECKED_CAST")
-        val allTxs = values[5] as List<TransactionEntity>
-        @Suppress("UNCHECKED_CAST")
-        val subs = values[6] as List<SubscriptionEntity>
-        val enabled = values[7] as Boolean
-        val filterCat = values[8] as TxCategory?
+        val subs = values[4] as List<SubscriptionEntity>
+        val listenerOk = values[5] as Boolean
+        val smsOk = values[6] as Boolean
+        val filterCat = values[7] as TxCategory?
+        val syncing = values[8] as Boolean
+        val syncMsg = values[9] as String?
+
+        val monthSpent = quad.first
+        val monthInvested = quad.second
+        val catTotals = quad.third
+        val allTxs = quad.fourth
 
         val filteredTxs = if (filterCat == null) allTxs else allTxs.filter { it.category == filterCat }
 
+        val currentYm = YearMonth.now()
+        val isCurrent = ym == currentYm
         val today = LocalDate.now()
-        val totalDays = YearMonth.from(today).lengthOfMonth()
-        val remainingDaysIncludingToday = max(1, totalDays - today.dayOfMonth + 1)
+        val totalDays = ym.lengthOfMonth()
+        val remainingDaysIncludingToday = if (isCurrent) max(1, totalDays - today.dayOfMonth + 1) else totalDays
 
-        val spentBeforeToday = max(0.0, monthSpent - todaySpent)
+        val spentBeforeToday = if (isCurrent) max(0.0, monthSpent - todaySpent) else monthSpent
         val remainingAtStartOfToday = budget - spentBeforeToday
         val dailyAllowance = max(0.0, remainingAtStartOfToday / remainingDaysIncludingToday)
-        val safeLeftToday = max(0.0, dailyAllowance - todaySpent)
+        val safeLeftToday = if (isCurrent) max(0.0, dailyAllowance - todaySpent) else max(0.0, budget - monthSpent)
 
         HisabUiState(
+            selectedMonthLabel = ym.format(monthFormatter),
+            isCurrentMonth = isCurrent,
+            canGoNextMonth = ym.isBefore(currentYm),
             monthlyBudget = budget,
             spentToday = todaySpent,
             spentThisMonth = monthSpent,
@@ -91,7 +141,10 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
             daysLeftInMonth = remainingDaysIncludingToday,
             isOverMonthlyBudget = monthSpent > budget,
             overBudgetAmount = max(0.0, monthSpent - budget),
-            isListenerEnabled = enabled,
+            isListenerEnabled = listenerOk,
+            isSmsPermissionGranted = smsOk,
+            isSyncing = syncing,
+            lastSyncMessage = syncMsg,
             selectedFilterCategory = filterCat,
             categoryTotals = catTotals,
             transactions = filteredTxs,
@@ -99,12 +152,103 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HisabUiState())
 
+    init {
+        syncSmsInbox(silent = true)
+    }
+
+    fun previousMonth() {
+        _selectedCategory.value = null
+        _selectedMonth.value = _selectedMonth.value.minusMonths(1)
+        syncSmsInbox(silent = true)
+    }
+
+    fun nextMonth() {
+        val current = YearMonth.now()
+        if (_selectedMonth.value.isBefore(current)) {
+            _selectedCategory.value = null
+            _selectedMonth.value = _selectedMonth.value.plusMonths(1)
+            syncSmsInbox(silent = true)
+        }
+    }
+
     fun selectFilterCategory(category: TxCategory?) {
         _selectedCategory.value = if (_selectedCategory.value == category) null else category
     }
 
-    fun refreshPermissionStatus() {
-        _listenerEnabled.value = checkNotificationAccess(getApplication())
+    fun refreshPermissionsAndSync() {
+        val app = getApplication<Application>()
+        _listenerEnabled.value = checkNotificationAccess(app)
+        _smsGranted.value = checkSmsPermission(app)
+        syncSmsInbox(silent = false)
+    }
+
+    fun syncSmsInbox(silent: Boolean = false) {
+        val app = getApplication<Application>()
+        val hasSms = checkSmsPermission(app)
+        _smsGranted.value = hasSms
+        if (!hasSms) {
+            if (!silent) _lastSyncMessage.value = "Grant SMS permission to sync inbox messages"
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSyncing.value = true
+            var addedCount = 0
+            try {
+                val (startMs, endMs) = monthRangeMs(_selectedMonth.value)
+                val uri = Uri.parse("content://sms/inbox")
+                val projection = arrayOf("address", "body", "date")
+                val selection = "date >= ? AND date < ?"
+                val selectionArgs = arrayOf(startMs.toString(), endMs.toString())
+
+                app.contentResolver.query(uri, projection, selection, selectionArgs, "date DESC")?.use { cursor ->
+                    val addrIdx = cursor.getColumnIndex("address")
+                    val bodyIdx = cursor.getColumnIndex("body")
+                    val dateIdx = cursor.getColumnIndex("date")
+
+                    while (cursor.moveToNext()) {
+                        val sender = if (addrIdx >= 0) cursor.getString(addrIdx).orEmpty() else ""
+                        val body = if (bodyIdx >= 0) cursor.getString(bodyIdx).orEmpty() else ""
+                        val dateMs = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
+
+                        val parsed = TransactionParser.parse(sender, body, dateMs) ?: continue
+                        if (parsed.type != TxType.DEBIT) continue
+
+                        val tx = TransactionEntity(
+                            amount = parsed.amount,
+                            merchant = parsed.merchant,
+                            normalizedKey = parsed.normalizedKey,
+                            type = parsed.type,
+                            category = parsed.category,
+                            sourceApp = if (sender.isNotBlank()) "SMS ($sender)" else "Bank SMS",
+                            rawSnippet = "$sender: $body".take(160),
+                            timestamp = dateMs,
+                            dedupHash = parsed.dedupHash,
+                            isSubscription = parsed.isKnownSubscription
+                        )
+                        val insertedId = dao.insertTransactionIgnoreDuplicate(tx)
+                        if (insertedId != -1L) {
+                            addedCount++
+                        }
+                    }
+                }
+                if (!silent) {
+                    _lastSyncMessage.value = if (addedCount > 0) {
+                        "Synced $addedCount new debit(s) for ${_selectedMonth.value.format(monthFormatter)}"
+                    } else {
+                        "Up to date for ${_selectedMonth.value.format(monthFormatter)}"
+                    }
+                }
+            } catch (_: Exception) {
+                if (!silent) _lastSyncMessage.value = "Could not read SMS inbox"
+            } finally {
+                _isSyncing.value = false
+            }
+        }
+    }
+
+    fun clearSyncMessage() {
+        _lastSyncMessage.value = null
     }
 
     fun updateMonthlyBudget(newBudget: Double) {
@@ -142,49 +286,13 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { dao.updateTransaction(tx.copy(category = category)) }
     }
 
-    fun simulateSampleUpiAlert() {
-        viewModelScope.launch {
-            val samples = listOf(
-                Triple("Paid to Blinkit", "₹340.00 paid via UPI to Blinkit Groceries", "GPay"),
-                Triple("Paid to BookMyShow", "Sent ₹520.00 to BookMyShow Entertainment", "PhonePe"),
-                Triple("Paid to Udemy", "₹499.00 debited for Udemy Course", "HDFC"),
-                Triple("Bajaj Finance EMI", "₹2,450.00 debited towards Bajaj Finance EMI", "ICICI"),
-                Triple("Zerodha Broking", "₹5,000.00 paid to Zerodha Mutual Fund SIP", "GPay")
-            )
-            val pick = samples.random()
-            val parsed = TransactionParser.parse(pick.first, pick.second) ?: return@launch
-            val now = System.currentTimeMillis()
-            dao.insertTransactionIgnoreDuplicate(
-                TransactionEntity(
-                    amount = parsed.amount,
-                    merchant = parsed.merchant,
-                    normalizedKey = parsed.normalizedKey,
-                    type = parsed.type,
-                    category = parsed.category,
-                    sourceApp = pick.third,
-                    rawSnippet = pick.second,
-                    timestamp = now,
-                    dedupHash = "sim_${now}_${parsed.amount}",
-                    isSubscription = parsed.isKnownSubscription
-                )
-            )
-            if (parsed.isKnownSubscription) {
-                dao.upsertSubscription(
-                    SubscriptionEntity(
-                        normalizedMerchant = parsed.normalizedKey,
-                        displayName = parsed.merchant,
-                        amount = parsed.amount,
-                        lastChargedAt = now,
-                        nextExpectedAt = now + (27L * 24 * 60 * 60 * 1000)
-                    )
-                )
-            }
-        }
-    }
-
     private fun checkNotificationAccess(context: Context): Boolean {
         val cn = ComponentName(context, HisabNotificationService::class.java)
         val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
         return flat?.contains(cn.flattenToString()) == true
+    }
+
+    private fun checkSmsPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
     }
 }
