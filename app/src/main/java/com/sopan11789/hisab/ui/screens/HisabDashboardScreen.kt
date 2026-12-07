@@ -1,4 +1,4 @@
-package com.sopan11789.hisab.ui.screens
+﻿package com.sopan11789.hisab.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
@@ -240,7 +240,7 @@ fun HisabDashboardScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Tap item for SMS & category",
+                        text = "Tap item for alert & category",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -252,7 +252,10 @@ fun HisabDashboardScreen(
                     EmptyTransactionsCard(
                         monthLabel = state.selectedMonthLabel,
                         isCredit = state.selectedTxType == TxType.CREDIT,
-                        onEnableClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, isListenerEnabled = state.isListenerEnabled
+                        isListenerEnabled = state.isListenerEnabled,
+                        onEnableClick = {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }
                     )
                 }
             } else {
@@ -543,10 +546,7 @@ private fun SummaryHeroCard(
 
 @Composable
 private fun AutoCaptureSetupCard(
-    isListenerEnabled: Boolean,
-    isSmsGranted: Boolean,
-    onEnableNotificationClick: () -> Unit,
-    onEnableSmsClick: () -> Unit
+    onEnableNotificationClick: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -565,28 +565,19 @@ private fun AutoCaptureSetupCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Complete Auto-Read Setup",
+                    text = "Enable Automatic UPI Capture",
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
             Text(
-                text = "Enable SMS Inbox Sync (reads all debits & credits on app open & refresh) and Notification Access (captures live UPI popups).",
+                text = "Turn on Notification Access so Hisab automatically logs every GPay, PhonePe, Paytm, BHIM & CRED payment in real time—with zero SMS noise.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!isSmsGranted) {
-                    Button(onClick = onEnableSmsClick, shape = RoundedCornerShape(12.dp)) {
-                        Text("Allow SMS Sync")
-                    }
-                }
-                if (!isListenerEnabled) {
-                    OutlinedButton(onClick = onEnableNotificationClick, shape = RoundedCornerShape(12.dp)) {
-                        Text("Allow UPI Alerts")
-                    }
-                }
+            Button(onClick = onEnableNotificationClick, shape = RoundedCornerShape(12.dp)) {
+                Text("Enable UPI Auto-Capture")
             }
         }
     }
@@ -707,7 +698,8 @@ private fun TransactionRowCard(
 private fun EmptyTransactionsCard(
     monthLabel: String,
     isCredit: Boolean,
-    onSyncClick: () -> Unit
+    isListenerEnabled: Boolean,
+    onEnableClick: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -721,22 +713,22 @@ private fun EmptyTransactionsCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(if (isCredit) "💰" else "🧾", fontSize = 36.sp)
+            Text(if (isCredit) "💰" else "⚡", fontSize = 36.sp)
             Text(
-                text = if (isCredit) "No credits / received money in $monthLabel" else "No debits found for $monthLabel",
+                text = if (isCredit) "No UPI credits logged in $monthLabel yet" else "Ready for live UPI payments in $monthLabel",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                text = "Tap below to scan your SMS inbox for bank & UPI alerts in $monthLabel.",
+                text = "Every payment paid or received via GPay, PhonePe, Paytm, BHIM, or CRED will appear here automatically the moment the notification arrives.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(4.dp))
-            FilledTonalButton(onClick = onSyncClick) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Scan SMS Inbox Now")
+            if (!isListenerEnabled) {
+                Spacer(Modifier.height(4.dp))
+                FilledTonalButton(onClick = onEnableClick) {
+                    Text("Enable Notification Access")
+                }
             }
         }
     }
@@ -824,7 +816,7 @@ private fun MonthlyBudgetDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "All account debits (expenses, transfers, EMI, Shares & Mutual Funds) count toward your monthly spend total and break down by category below.",
+                    "All UPI payments (expenses, transfers, EMI, Shares & Mutual Funds) count toward your monthly spend total and break down by category below.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(
