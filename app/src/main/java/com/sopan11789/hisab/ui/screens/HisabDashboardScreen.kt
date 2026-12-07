@@ -46,14 +46,26 @@ fun HisabDashboardScreen(
     onDeleteTx: (TransactionEntity) -> Unit,
     onChangeCategory: (TransactionEntity, TxCategory) -> Unit,
     onSelectFilterCategory: (TxCategory?) -> Unit,
-    onSimulateTest: () -> Unit
+    onRefreshSms: () -> Unit,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onClearSyncMessage: () -> Unit
 ) {
     val context = LocalContext.current
     var showAddSheet by remember { mutableStateOf(false) }
     var showBudgetDialog by remember { mutableStateOf(false) }
     var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.lastSyncMessage) {
+        state.lastSyncMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            onClearSyncMessage()
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -79,12 +91,19 @@ fun HisabDashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onSimulateTest) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bolt,
-                            contentDescription = "Simulate UPI Alert",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    IconButton(onClick = onRefreshSms, enabled = !state.isSyncing) {
+                        if (state.isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh & Sync SMS Debits",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                     IconButton(onClick = { showBudgetDialog = true }) {
                         Icon(
@@ -109,9 +128,18 @@ fun HisabDashboardScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 96.dp, top = 8.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(bottom = 96.dp, top = 4.dp)
         ) {
+            item {
+                MonthSelectorBar(
+                    monthLabel = state.selectedMonthLabel,
+                    canGoNext = state.canGoNextMonth,
+                    onPrevMonth = onPrevMonth,
+                    onNextMonth = onNextMonth
+                )
+            }
+
             item {
                 SafeToSpendHeroCard(
                     state = state,
@@ -128,7 +156,7 @@ fun HisabDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Where Your Money Went",
+                                text = "Category Spending ()",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -149,7 +177,7 @@ fun HisabDashboardScreen(
                                     onClick = { onSelectFilterCategory(item.category) },
                                     label = {
                                         Text(
-                                            text = "${item.category.emoji} ${item.category.label}: ${formatRupee(item.total)}",
+                                            text = " : ",
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                         )
                                     },
@@ -161,13 +189,15 @@ fun HisabDashboardScreen(
                 }
             }
 
-            if (!state.isListenerEnabled) {
+            if (!state.isListenerEnabled || !state.isSmsPermissionGranted) {
                 item {
                     AutoCaptureSetupCard(
-                        onEnableClick = {
+                        isListenerEnabled = state.isListenerEnabled,
+                        isSmsGranted = state.isSmsPermissionGranted,
+                        onEnableNotificationClick = {
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         },
-                        onTestClick = onSimulateTest
+                        onEnableSmsClick = onRefreshSms
                     )
                 }
             }
@@ -197,9 +227,9 @@ fun HisabDashboardScreen(
                 ) {
                     Text(
                         text = if (state.selectedFilterCategory != null) {
-                            "${state.selectedFilterCategory.emoji} ${state.selectedFilterCategory.label}"
+                            " "
                         } else {
-                            "Recent Hisab"
+                            "Debits in "
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
@@ -214,7 +244,10 @@ fun HisabDashboardScreen(
 
             if (state.transactions.isEmpty()) {
                 item {
-                    EmptyTransactionsCard(onSimulateTest = onSimulateTest)
+                    EmptyTransactionsCard(
+                        monthLabel = state.selectedMonthLabel,
+                        onSyncClick = onRefreshSms
+                    )
                 }
             } else {
                 items(state.transactions, key = { it.id }) { tx ->
@@ -262,6 +295,53 @@ fun HisabDashboardScreen(
 }
 
 @Composable
+private fun MonthSelectorBar(
+    monthLabel: String,
+    canGoNext: Boolean,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onPrevMonth) {
+                Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous Month")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.CalendarMonth,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = monthLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            IconButton(onClick = onNextMonth, enabled = canGoNext) {
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = "Next Month",
+                    tint = if (canGoNext) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SafeToSpendHeroCard(
     state: HisabUiState,
     onEditBudgetClick: () -> Unit
@@ -290,7 +370,7 @@ private fun SafeToSpendHeroCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (state.isOverMonthlyBudget) "Monthly Budget Exceeded" else "Safe to Spend Today",
+                        text = "Total Debit ()",
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelLarge
                     )
@@ -300,7 +380,7 @@ private fun SafeToSpendHeroCard(
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = "Budget: ${formatRupee(state.monthlyBudget)} ✎",
+                            text = "Budget:  ✎",
                             color = Color.White,
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -309,17 +389,21 @@ private fun SafeToSpendHeroCard(
                 }
 
                 Text(
-                    text = if (state.isOverMonthlyBudget) "₹0 left today" else formatRupee(state.safeToSpendToday),
+                    text = formatRupee(state.spentThisMonth),
                     color = Color.White,
                     fontSize = 38.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
 
                 Text(
-                    text = if (state.isOverMonthlyBudget) {
-                        "Over monthly plan by ${formatRupee(state.overBudgetAmount)} · ${state.daysLeftInMonth} days left"
+                    text = if (state.isCurrentMonth) {
+                        if (state.isOverMonthlyBudget) {
+                            "Over monthly budget by  ·  days left"
+                        } else {
+                            "Safe today:  · Spent today: "
+                        }
                     } else {
-                        "Spent today: ${formatRupee(state.spentToday)} · ${state.daysLeftInMonth} days left this month"
+                        "Historical monthly total for "
                     },
                     color = Color.White.copy(alpha = 0.9f),
                     style = MaterialTheme.typography.bodySmall
@@ -340,12 +424,12 @@ private fun SafeToSpendHeroCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Month Spend: ${formatRupee(state.spentThisMonth)}",
+                        text = if (state.isCurrentMonth) " days left in month" else "Closed month",
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelSmall
                     )
                     Text(
-                        text = "${(monthProgress * 100).toInt()}% used",
+                        text = "% of budget used",
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -363,7 +447,7 @@ private fun SafeToSpendHeroCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "📈 Invested (Shares / MF / SIP)",
+                                text = "📈 Included Investments (Shares / MF / SIP)",
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelMedium
                             )
@@ -383,8 +467,10 @@ private fun SafeToSpendHeroCard(
 
 @Composable
 private fun AutoCaptureSetupCard(
-    onEnableClick: () -> Unit,
-    onTestClick: () -> Unit
+    isListenerEnabled: Boolean,
+    isSmsGranted: Boolean,
+    onEnableNotificationClick: () -> Unit,
+    onEnableSmsClick: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -403,23 +489,27 @@ private fun AutoCaptureSetupCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Turn On Zero-Typing Auto-Tracking",
+                    text = "Complete Auto-Read Setup",
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
             Text(
-                text = "Allow Hisab to read GPay, PhonePe & Bank payment alerts locally on your phone. OTPs and personal chats are ignored.",
+                text = "Enable SMS Inbox Sync (reads all debits on app open & refresh) and Notification Access (captures live UPI popups).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onEnableClick, shape = RoundedCornerShape(12.dp)) {
-                    Text("Enable Auto-Read")
+                if (!isSmsGranted) {
+                    Button(onClick = onEnableSmsClick, shape = RoundedCornerShape(12.dp)) {
+                        Text("Allow SMS Sync")
+                    }
                 }
-                OutlinedButton(onClick = onTestClick, shape = RoundedCornerShape(12.dp)) {
-                    Text("Try Demo Alert")
+                if (!isListenerEnabled) {
+                    OutlinedButton(onClick = onEnableNotificationClick, shape = RoundedCornerShape(12.dp)) {
+                        Text("Allow UPI Alerts")
+                    }
                 }
             }
         }
@@ -438,14 +528,14 @@ private fun SubscriptionChipCard(sub: SubscriptionEntity) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "🔄 ${sub.displayName}",
+                text = "🔄 ",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${formatRupee(sub.amount)} · Due in $daysUntil days",
+                text = " · Due in  days",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold
@@ -508,7 +598,7 @@ private fun TransactionRowCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "${tx.category.label} · ${tx.sourceApp} · ${timeFormatter.format(Date(tx.timestamp))}",
+                    text = " ·  · ",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -519,7 +609,7 @@ private fun TransactionRowCard(
             Spacer(Modifier.width(8.dp))
 
             Text(
-                text = "$amountPrefix${formatRupee(tx.amount)}",
+                text = "",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.bodyLarge,
                 color = amountColor
@@ -538,7 +628,10 @@ private fun TransactionRowCard(
 }
 
 @Composable
-private fun EmptyTransactionsCard(onSimulateTest: () -> Unit) {
+private fun EmptyTransactionsCard(
+    monthLabel: String,
+    onSyncClick: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -553,18 +646,20 @@ private fun EmptyTransactionsCard(onSimulateTest: () -> Unit) {
         ) {
             Text("🧾", fontSize = 36.sp)
             Text(
-                text = "No expenses logged yet",
+                text = "No debits found for ",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                text = "Make a UPI payment or tap below to test how Hisab auto-categorizes Groceries, Fun, Education, EMI & Shares.",
+                text = "Tap below to scan your SMS inbox for bank & UPI debits in .",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(4.dp))
-            FilledTonalButton(onClick = onSimulateTest) {
-                Text("Simulate Sample UPI Alert")
+            FilledTonalButton(onClick = onSyncClick) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Scan SMS Inbox Now")
             }
         }
     }
@@ -611,7 +706,7 @@ private fun AddManualExpenseSheet(
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = cat },
-                        label = { Text("${cat.emoji} ${cat.label}") }
+                        label = { Text(" ") }
                     )
                 }
             }
@@ -647,7 +742,7 @@ private fun MonthlyBudgetDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Hisab divides your remaining monthly spending budget across the days left. Shares & Mutual Funds are tracked separately so investing never penalizes your daily limit.",
+                    "All account debits (expenses, EMI, Shares & Mutual Funds) count toward your monthly total and break down by category below.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(
@@ -678,7 +773,7 @@ private fun CategoryPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Category for ${tx.merchant}") },
+        title = { Text("Category for ") },
         text = {
             LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                 items(TxCategory.entries) { cat ->
@@ -690,7 +785,7 @@ private fun CategoryPickerDialog(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("${cat.emoji}  ${cat.label}", style = MaterialTheme.typography.bodyLarge)
+                            Text("  ", style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }

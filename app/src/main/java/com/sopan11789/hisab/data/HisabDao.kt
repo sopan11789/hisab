@@ -1,4 +1,4 @@
-package com.sopan11789.hisab.data
+﻿package com.sopan11789.hisab.data
 
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
@@ -14,20 +14,20 @@ interface HisabDao {
     @Delete
     suspend fun deleteTransaction(tx: TransactionEntity)
 
-    @Query("SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 150")
-    fun observeRecentTransactions(): Flow<List<TransactionEntity>>
+    @Query("SELECT * FROM transactions WHERE timestamp >= :startMs AND timestamp < :endMs ORDER BY timestamp DESC")
+    fun observeTransactionsInRange(startMs: Long, endMs: Long): Flow<List<TransactionEntity>>
 
     @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= :startOfDay")
     fun observeTodaySpendOnly(startOfDay: Long): Flow<Double>
 
-    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= :startOfMonth")
-    fun observeMonthSpendOnly(startOfMonth: Long): Flow<Double>
+    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= :startMs AND timestamp < :endMs")
+    fun observeMonthSpendInRange(startMs: Long, endMs: Long): Flow<Double>
 
-    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND category IN ('SHARES_MF', 'INVESTMENT') AND timestamp >= :startOfMonth")
-    fun observeMonthInvested(startOfMonth: Long): Flow<Double>
+    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND category IN ('SHARES_MF', 'INVESTMENT') AND timestamp >= :startMs AND timestamp < :endMs")
+    fun observeMonthInvestedInRange(startMs: Long, endMs: Long): Flow<Double>
 
-    @Query("SELECT category, SUM(amount) as total FROM transactions WHERE type = 'DEBIT' AND timestamp >= :startOfMonth GROUP BY category ORDER BY total DESC")
-    fun observeMonthlyCategoryTotals(startOfMonth: Long): Flow<List<CategoryTotal>>
+    @Query("SELECT category, SUM(amount) as total FROM transactions WHERE type = 'DEBIT' AND timestamp >= :startMs AND timestamp < :endMs GROUP BY category ORDER BY total DESC")
+    fun observeCategoryTotalsInRange(startMs: Long, endMs: Long): Flow<List<CategoryTotal>>
 
     @Query("SELECT COUNT(*) FROM transactions WHERE type = 'DEBIT' AND normalizedKey = :merchant AND amount BETWEEN :minAmt AND :maxAmt")
     suspend fun countMatchingMerchantDebits(merchant: String, minAmt: Double, maxAmt: Double): Int

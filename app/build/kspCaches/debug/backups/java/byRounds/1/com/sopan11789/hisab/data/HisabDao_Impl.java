@@ -263,9 +263,14 @@ public final class HisabDao_Impl implements HisabDao {
   }
 
   @Override
-  public Flow<List<TransactionEntity>> observeRecentTransactions() {
-    final String _sql = "SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 150";
-    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 0);
+  public Flow<List<TransactionEntity>> observeTransactionsInRange(final long startMs,
+      final long endMs) {
+    final String _sql = "SELECT * FROM transactions WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp DESC";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 2);
+    int _argIndex = 1;
+    _statement.bindLong(_argIndex, startMs);
+    _argIndex = 2;
+    _statement.bindLong(_argIndex, endMs);
     return CoroutinesRoom.createFlow(__db, false, new String[] {"transactions"}, new Callable<List<TransactionEntity>>() {
       @Override
       @NonNull
@@ -360,11 +365,13 @@ public final class HisabDao_Impl implements HisabDao {
   }
 
   @Override
-  public Flow<Double> observeMonthSpendOnly(final long startOfMonth) {
-    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= ?";
-    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
+  public Flow<Double> observeMonthSpendInRange(final long startMs, final long endMs) {
+    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= ? AND timestamp < ?";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 2);
     int _argIndex = 1;
-    _statement.bindLong(_argIndex, startOfMonth);
+    _statement.bindLong(_argIndex, startMs);
+    _argIndex = 2;
+    _statement.bindLong(_argIndex, endMs);
     return CoroutinesRoom.createFlow(__db, false, new String[] {"transactions"}, new Callable<Double>() {
       @Override
       @NonNull
@@ -393,11 +400,13 @@ public final class HisabDao_Impl implements HisabDao {
   }
 
   @Override
-  public Flow<Double> observeMonthInvested(final long startOfMonth) {
-    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND category IN ('SHARES_MF', 'INVESTMENT') AND timestamp >= ?";
-    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
+  public Flow<Double> observeMonthInvestedInRange(final long startMs, final long endMs) {
+    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND category IN ('SHARES_MF', 'INVESTMENT') AND timestamp >= ? AND timestamp < ?";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 2);
     int _argIndex = 1;
-    _statement.bindLong(_argIndex, startOfMonth);
+    _statement.bindLong(_argIndex, startMs);
+    _argIndex = 2;
+    _statement.bindLong(_argIndex, endMs);
     return CoroutinesRoom.createFlow(__db, false, new String[] {"transactions"}, new Callable<Double>() {
       @Override
       @NonNull
@@ -426,11 +435,14 @@ public final class HisabDao_Impl implements HisabDao {
   }
 
   @Override
-  public Flow<List<CategoryTotal>> observeMonthlyCategoryTotals(final long startOfMonth) {
-    final String _sql = "SELECT category, SUM(amount) as total FROM transactions WHERE type = 'DEBIT' AND timestamp >= ? GROUP BY category ORDER BY total DESC";
-    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
+  public Flow<List<CategoryTotal>> observeCategoryTotalsInRange(final long startMs,
+      final long endMs) {
+    final String _sql = "SELECT category, SUM(amount) as total FROM transactions WHERE type = 'DEBIT' AND timestamp >= ? AND timestamp < ? GROUP BY category ORDER BY total DESC";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 2);
     int _argIndex = 1;
-    _statement.bindLong(_argIndex, startOfMonth);
+    _statement.bindLong(_argIndex, startMs);
+    _argIndex = 2;
+    _statement.bindLong(_argIndex, endMs);
     return CoroutinesRoom.createFlow(__db, false, new String[] {"transactions"}, new Callable<List<CategoryTotal>>() {
       @Override
       @NonNull
