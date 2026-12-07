@@ -37,9 +37,9 @@ public final class HisabDatabase_Impl extends HisabDatabase {
       public void createAllTables(@NonNull final SupportSQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `transactions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `amount` REAL NOT NULL, `merchant` TEXT NOT NULL, `normalizedKey` TEXT NOT NULL, `type` TEXT NOT NULL, `category` TEXT NOT NULL, `sourceApp` TEXT NOT NULL, `rawSnippet` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `dedupHash` TEXT NOT NULL, `isSubscription` INTEGER NOT NULL)");
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_transactions_dedupHash` ON `transactions` (`dedupHash`)");
-        db.execSQL("CREATE TABLE IF NOT EXISTS `subscriptions` (`normalizedMerchant` TEXT NOT NULL, `displayName` TEXT NOT NULL, `amount` REAL NOT NULL, `lastChargedAt` INTEGER NOT NULL, `nextExpectedAt` INTEGER NOT NULL, `cycleDays` INTEGER NOT NULL, `isActive` INTEGER NOT NULL, PRIMARY KEY(`normalizedMerchant`))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS `subscriptions` (`normalizedMerchant` TEXT NOT NULL, `displayName` TEXT NOT NULL, `amount` REAL NOT NULL, `lastChargedAt` INTEGER NOT NULL, `nextExpectedAt` INTEGER NOT NULL, `isActive` INTEGER NOT NULL, PRIMARY KEY(`normalizedMerchant`))");
         db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)");
-        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'cbfe68fd13f006d1814ca8026373c778')");
+        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ff2c346977ebf83fab08b0915cd94712')");
       }
 
       @Override
@@ -111,13 +111,12 @@ public final class HisabDatabase_Impl extends HisabDatabase {
                   + " Expected:\n" + _infoTransactions + "\n"
                   + " Found:\n" + _existingTransactions);
         }
-        final HashMap<String, TableInfo.Column> _columnsSubscriptions = new HashMap<String, TableInfo.Column>(7);
+        final HashMap<String, TableInfo.Column> _columnsSubscriptions = new HashMap<String, TableInfo.Column>(6);
         _columnsSubscriptions.put("normalizedMerchant", new TableInfo.Column("normalizedMerchant", "TEXT", true, 1, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsSubscriptions.put("displayName", new TableInfo.Column("displayName", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsSubscriptions.put("amount", new TableInfo.Column("amount", "REAL", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsSubscriptions.put("lastChargedAt", new TableInfo.Column("lastChargedAt", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsSubscriptions.put("nextExpectedAt", new TableInfo.Column("nextExpectedAt", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsSubscriptions.put("cycleDays", new TableInfo.Column("cycleDays", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsSubscriptions.put("isActive", new TableInfo.Column("isActive", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         final HashSet<TableInfo.ForeignKey> _foreignKeysSubscriptions = new HashSet<TableInfo.ForeignKey>(0);
         final HashSet<TableInfo.Index> _indicesSubscriptions = new HashSet<TableInfo.Index>(0);
@@ -130,7 +129,7 @@ public final class HisabDatabase_Impl extends HisabDatabase {
         }
         return new RoomOpenHelper.ValidationResult(true, null);
       }
-    }, "cbfe68fd13f006d1814ca8026373c778", "e1c7ea2554140e0dddc9aa727db479bf");
+    }, "ff2c346977ebf83fab08b0915cd94712", "e91b425db2f22b9e94fa31c4216e96ee");
     final SupportSQLiteOpenHelper.Configuration _sqliteConfig = SupportSQLiteOpenHelper.Configuration.builder(config.context).name(config.name).callback(_openCallback).build();
     final SupportSQLiteOpenHelper _helper = config.sqliteOpenHelperFactory.create(_sqliteConfig);
     return _helper;

@@ -143,7 +143,7 @@ public final class HisabDao_Impl implements HisabDao {
       @Override
       @NonNull
       protected String createQuery() {
-        return "INSERT INTO `subscriptions` (`normalizedMerchant`,`displayName`,`amount`,`lastChargedAt`,`nextExpectedAt`,`cycleDays`,`isActive`) VALUES (?,?,?,?,?,?,?)";
+        return "INSERT INTO `subscriptions` (`normalizedMerchant`,`displayName`,`amount`,`lastChargedAt`,`nextExpectedAt`,`isActive`) VALUES (?,?,?,?,?,?)";
       }
 
       @Override
@@ -154,15 +154,14 @@ public final class HisabDao_Impl implements HisabDao {
         statement.bindDouble(3, entity.getAmount());
         statement.bindLong(4, entity.getLastChargedAt());
         statement.bindLong(5, entity.getNextExpectedAt());
-        statement.bindLong(6, entity.getCycleDays());
         final int _tmp = entity.isActive() ? 1 : 0;
-        statement.bindLong(7, _tmp);
+        statement.bindLong(6, _tmp);
       }
     }, new EntityDeletionOrUpdateAdapter<SubscriptionEntity>(__db) {
       @Override
       @NonNull
       protected String createQuery() {
-        return "UPDATE `subscriptions` SET `normalizedMerchant` = ?,`displayName` = ?,`amount` = ?,`lastChargedAt` = ?,`nextExpectedAt` = ?,`cycleDays` = ?,`isActive` = ? WHERE `normalizedMerchant` = ?";
+        return "UPDATE `subscriptions` SET `normalizedMerchant` = ?,`displayName` = ?,`amount` = ?,`lastChargedAt` = ?,`nextExpectedAt` = ?,`isActive` = ? WHERE `normalizedMerchant` = ?";
       }
 
       @Override
@@ -173,10 +172,9 @@ public final class HisabDao_Impl implements HisabDao {
         statement.bindDouble(3, entity.getAmount());
         statement.bindLong(4, entity.getLastChargedAt());
         statement.bindLong(5, entity.getNextExpectedAt());
-        statement.bindLong(6, entity.getCycleDays());
         final int _tmp = entity.isActive() ? 1 : 0;
-        statement.bindLong(7, _tmp);
-        statement.bindString(8, entity.getNormalizedMerchant());
+        statement.bindLong(6, _tmp);
+        statement.bindString(7, entity.getNormalizedMerchant());
       }
     });
   }
@@ -597,7 +595,6 @@ public final class HisabDao_Impl implements HisabDao {
           final int _cursorIndexOfAmount = CursorUtil.getColumnIndexOrThrow(_cursor, "amount");
           final int _cursorIndexOfLastChargedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "lastChargedAt");
           final int _cursorIndexOfNextExpectedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "nextExpectedAt");
-          final int _cursorIndexOfCycleDays = CursorUtil.getColumnIndexOrThrow(_cursor, "cycleDays");
           final int _cursorIndexOfIsActive = CursorUtil.getColumnIndexOrThrow(_cursor, "isActive");
           final List<SubscriptionEntity> _result = new ArrayList<SubscriptionEntity>(_cursor.getCount());
           while (_cursor.moveToNext()) {
@@ -612,13 +609,11 @@ public final class HisabDao_Impl implements HisabDao {
             _tmpLastChargedAt = _cursor.getLong(_cursorIndexOfLastChargedAt);
             final long _tmpNextExpectedAt;
             _tmpNextExpectedAt = _cursor.getLong(_cursorIndexOfNextExpectedAt);
-            final int _tmpCycleDays;
-            _tmpCycleDays = _cursor.getInt(_cursorIndexOfCycleDays);
             final boolean _tmpIsActive;
             final int _tmp;
             _tmp = _cursor.getInt(_cursorIndexOfIsActive);
             _tmpIsActive = _tmp != 0;
-            _item = new SubscriptionEntity(_tmpNormalizedMerchant,_tmpDisplayName,_tmpAmount,_tmpLastChargedAt,_tmpNextExpectedAt,_tmpCycleDays,_tmpIsActive);
+            _item = new SubscriptionEntity(_tmpNormalizedMerchant,_tmpDisplayName,_tmpAmount,_tmpLastChargedAt,_tmpNextExpectedAt,_tmpIsActive);
             _result.add(_item);
           }
           return _result;
@@ -652,16 +647,15 @@ public final class HisabDao_Impl implements HisabDao {
     switch (_value) {
       case GROCERIES: return "GROCERIES";
       case FOOD: return "FOOD";
-      case FUN: return "FUN";
-      case TRAVEL: return "TRAVEL";
       case SHOPPING: return "SHOPPING";
       case BILLS: return "BILLS";
-      case EDUCATION: return "EDUCATION";
       case HEALTH: return "HEALTH";
-      case SUBSCRIPTION: return "SUBSCRIPTION";
+      case EDUCATION: return "EDUCATION";
       case EMI: return "EMI";
-      case INVESTMENT: return "INVESTMENT";
+      case SUBSCRIPTION: return "SUBSCRIPTION";
       case SHARES_MF: return "SHARES_MF";
+      case INVESTMENT: return "INVESTMENT";
+      case TRANSFER: return "TRANSFER";
       case OTHER: return "OTHER";
       default: throw new IllegalArgumentException("Can't convert enum to string, unknown enum value: " + _value);
     }
@@ -680,16 +674,15 @@ public final class HisabDao_Impl implements HisabDao {
     switch (_value) {
       case "GROCERIES": return TxCategory.GROCERIES;
       case "FOOD": return TxCategory.FOOD;
-      case "FUN": return TxCategory.FUN;
-      case "TRAVEL": return TxCategory.TRAVEL;
       case "SHOPPING": return TxCategory.SHOPPING;
       case "BILLS": return TxCategory.BILLS;
-      case "EDUCATION": return TxCategory.EDUCATION;
       case "HEALTH": return TxCategory.HEALTH;
-      case "SUBSCRIPTION": return TxCategory.SUBSCRIPTION;
+      case "EDUCATION": return TxCategory.EDUCATION;
       case "EMI": return TxCategory.EMI;
-      case "INVESTMENT": return TxCategory.INVESTMENT;
+      case "SUBSCRIPTION": return TxCategory.SUBSCRIPTION;
       case "SHARES_MF": return TxCategory.SHARES_MF;
+      case "INVESTMENT": return TxCategory.INVESTMENT;
+      case "TRANSFER": return TxCategory.TRANSFER;
       case "OTHER": return TxCategory.OTHER;
       default: throw new IllegalArgumentException("Can't convert value to enum, unknown value: " + _value);
     }
