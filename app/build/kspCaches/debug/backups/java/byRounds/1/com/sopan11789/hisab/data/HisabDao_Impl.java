@@ -43,6 +43,10 @@ public final class HisabDao_Impl implements HisabDao {
 
   private final EntityDeletionOrUpdateAdapter<TransactionEntity> __updateAdapterOfTransactionEntity;
 
+  private final SharedSQLiteStatement __preparedStmtOfClearAllTransactions;
+
+  private final SharedSQLiteStatement __preparedStmtOfClearAllSubscriptions;
+
   private final SharedSQLiteStatement __preparedStmtOfRemoveSubscription;
 
   private final EntityUpsertionAdapter<SubscriptionEntity> __upsertionAdapterOfSubscriptionEntity;
@@ -109,6 +113,22 @@ public final class HisabDao_Impl implements HisabDao {
         final int _tmp = entity.isSubscription() ? 1 : 0;
         statement.bindLong(11, _tmp);
         statement.bindLong(12, entity.getId());
+      }
+    };
+    this.__preparedStmtOfClearAllTransactions = new SharedSQLiteStatement(__db) {
+      @Override
+      @NonNull
+      public String createQuery() {
+        final String _query = "DELETE FROM transactions";
+        return _query;
+      }
+    };
+    this.__preparedStmtOfClearAllSubscriptions = new SharedSQLiteStatement(__db) {
+      @Override
+      @NonNull
+      public String createQuery() {
+        final String _query = "DELETE FROM subscriptions";
+        return _query;
       }
     };
     this.__preparedStmtOfRemoveSubscription = new SharedSQLiteStatement(__db) {
@@ -213,6 +233,52 @@ public final class HisabDao_Impl implements HisabDao {
           return Unit.INSTANCE;
         } finally {
           __db.endTransaction();
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
+  public Object clearAllTransactions(final Continuation<? super Unit> $completion) {
+    return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
+      @Override
+      @NonNull
+      public Unit call() throws Exception {
+        final SupportSQLiteStatement _stmt = __preparedStmtOfClearAllTransactions.acquire();
+        try {
+          __db.beginTransaction();
+          try {
+            _stmt.executeUpdateDelete();
+            __db.setTransactionSuccessful();
+            return Unit.INSTANCE;
+          } finally {
+            __db.endTransaction();
+          }
+        } finally {
+          __preparedStmtOfClearAllTransactions.release(_stmt);
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
+  public Object clearAllSubscriptions(final Continuation<? super Unit> $completion) {
+    return CoroutinesRoom.execute(__db, true, new Callable<Unit>() {
+      @Override
+      @NonNull
+      public Unit call() throws Exception {
+        final SupportSQLiteStatement _stmt = __preparedStmtOfClearAllSubscriptions.acquire();
+        try {
+          __db.beginTransaction();
+          try {
+            _stmt.executeUpdateDelete();
+            __db.setTransactionSuccessful();
+            return Unit.INSTANCE;
+          } finally {
+            __db.endTransaction();
+          }
+        } finally {
+          __preparedStmtOfClearAllSubscriptions.release(_stmt);
         }
       }
     }, $completion);

@@ -156,7 +156,7 @@ fun HisabDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Category Spending ()",
+                                text = "Category Spending (${state.selectedMonthLabel})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -177,7 +177,7 @@ fun HisabDashboardScreen(
                                     onClick = { onSelectFilterCategory(item.category) },
                                     label = {
                                         Text(
-                                            text = " : ",
+                                            text = "${item.category.emoji} ${item.category.label}: ${formatRupee(item.total)}",
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                         )
                                     },
@@ -227,9 +227,9 @@ fun HisabDashboardScreen(
                 ) {
                     Text(
                         text = if (state.selectedFilterCategory != null) {
-                            " "
+                            "${state.selectedFilterCategory.emoji} ${state.selectedFilterCategory.label}"
                         } else {
-                            "Debits in "
+                            "Debits in ${state.selectedMonthLabel}"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
@@ -325,7 +325,7 @@ private fun MonthSelectorBar(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = monthLabel,
+                    text = monthLabel.ifBlank { "Current Month" },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -370,7 +370,7 @@ private fun SafeToSpendHeroCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Total Debit ()",
+                        text = "Total Debit (${state.selectedMonthLabel})",
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelLarge
                     )
@@ -380,7 +380,7 @@ private fun SafeToSpendHeroCard(
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = "Budget:  ✎",
+                            text = "Budget: ${formatRupee(state.monthlyBudget)} ✎",
                             color = Color.White,
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -398,12 +398,12 @@ private fun SafeToSpendHeroCard(
                 Text(
                     text = if (state.isCurrentMonth) {
                         if (state.isOverMonthlyBudget) {
-                            "Over monthly budget by  ·  days left"
+                            "Over monthly budget by ${formatRupee(state.overBudgetAmount)} · ${state.daysLeftInMonth} days left"
                         } else {
-                            "Safe today:  · Spent today: "
+                            "Safe today: ${formatRupee(state.safeToSpendToday)} · Spent today: ${formatRupee(state.spentToday)}"
                         }
                     } else {
-                        "Historical monthly total for "
+                        "Historical monthly total for ${state.selectedMonthLabel}"
                     },
                     color = Color.White.copy(alpha = 0.9f),
                     style = MaterialTheme.typography.bodySmall
@@ -424,12 +424,12 @@ private fun SafeToSpendHeroCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (state.isCurrentMonth) " days left in month" else "Closed month",
+                        text = if (state.isCurrentMonth) "${state.daysLeftInMonth} days left in month" else "Closed month",
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelSmall
                     )
                     Text(
-                        text = "% of budget used",
+                        text = "${(monthProgress * 100).toInt()}% of budget used",
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -528,14 +528,14 @@ private fun SubscriptionChipCard(sub: SubscriptionEntity) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "🔄 ",
+                text = "🔄 ${sub.displayName}",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = " · Due in  days",
+                text = "${formatRupee(sub.amount)} · Due in $daysUntil days",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold
@@ -598,7 +598,7 @@ private fun TransactionRowCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = " ·  · ",
+                    text = "${tx.category.label} · ${tx.sourceApp} · ${timeFormatter.format(Date(tx.timestamp))}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -609,7 +609,7 @@ private fun TransactionRowCard(
             Spacer(Modifier.width(8.dp))
 
             Text(
-                text = "",
+                text = "$amountPrefix${formatRupee(tx.amount)}",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.bodyLarge,
                 color = amountColor
@@ -646,12 +646,12 @@ private fun EmptyTransactionsCard(
         ) {
             Text("🧾", fontSize = 36.sp)
             Text(
-                text = "No debits found for ",
+                text = "No debits found for $monthLabel",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                text = "Tap below to scan your SMS inbox for bank & UPI debits in .",
+                text = "Tap below to scan your SMS inbox for bank & UPI debits in $monthLabel.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -706,7 +706,7 @@ private fun AddManualExpenseSheet(
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = cat },
-                        label = { Text(" ") }
+                        label = { Text("${cat.emoji} ${cat.label}") }
                     )
                 }
             }
@@ -773,7 +773,7 @@ private fun CategoryPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Category for ") },
+        title = { Text("Category for ${tx.merchant}") },
         text = {
             LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                 items(TxCategory.entries) { cat ->
@@ -785,7 +785,7 @@ private fun CategoryPickerDialog(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("  ", style = MaterialTheme.typography.bodyLarge)
+                            Text("${cat.emoji}  ${cat.label}", style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }

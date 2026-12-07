@@ -14,6 +14,12 @@ interface HisabDao {
     @Delete
     suspend fun deleteTransaction(tx: TransactionEntity)
 
+    @Query("DELETE FROM transactions")
+    suspend fun clearAllTransactions()
+
+    @Query("DELETE FROM subscriptions")
+    suspend fun clearAllSubscriptions()
+
     @Query("SELECT * FROM transactions WHERE timestamp >= :startMs AND timestamp < :endMs ORDER BY timestamp DESC")
     fun observeTransactionsInRange(startMs: Long, endMs: Long): Flow<List<TransactionEntity>>
 

@@ -5,7 +5,7 @@ import com.sopan11789.hisab.data.TxType
 import java.security.MessageDigest
 import java.util.Locale
 
-data class ParsedPayment(
+data class ParsedTransaction(
     val amount: Double,
     val merchant: String,
     val normalizedKey: String,
@@ -18,49 +18,57 @@ data class ParsedPayment(
 object TransactionParser {
 
     private val IGNORE_KEYWORDS = listOf(
-        "otp", "one time password", "requested", "collect request",
-        "win ", "loan", "pre-approved", "apply now", "offer", "voucher",
-        "has requested", "wants to collect", "failed", "declined", "unsuccessful"
+        "otp", "one time password", "verification code", "do not share",
+        "statement", "total due", "minimum due", "min due", "bill generated",
+        "available limit", "credit limit", "avail bal", "avbl bal", "available balance",
+        "clear bal", "ledger bal", "pre-approved", "loan offer", "win ", "reward points",
+        "cashback offer", "voucher", "click here", "unsubscribe", "kyc", "expire",
+        "failed", "declined", "unsuccessful", "not completed", "insufficient",
+        "request from", "requested", "collect request", "has requested", "due on"
     )
 
-    private val SELF_TRANSFER_KEYWORDS = listOf(
-        "self transfer", "own account", "credit card bill", "cc bill", "to self"
+    private val ACCOUNT_OR_UPI_MARKERS = listOf(
+        "a/c", "acct", "account", "upi", "vpa", "imps", "neft", "rtgs",
+        "card", "xx", "debited", "spent", "paid to", "sent to", "trf to", "transfer to",
+        "autopay", "mandate", "withdrawn"
     )
 
     private val DEBIT_KEYWORDS = listOf(
-        "paid", "debited", "sent", "spent", "purchase", "withdrawn", "dr ", "autopay"
+        "paid", "debited", "sent", "spent", "purchase", "withdrawn", "dr ", "autopay", "trf to"
     )
+
     private val CREDIT_KEYWORDS = listOf(
         "credited", "received", "refund", "reversed", "cashback", "deposited", "cr "
     )
 
+    private val SELF_TRANSFER_KEYWORDS = listOf(
+        "self transfer", "own account", "linked account", "transfer to self"
+    )
+
     private val AMOUNT_REGEX = Regex(
-        """(?:₹|rs\.?|inr)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)""",
+        """(?:rs\.?|inr|₹)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)""",
         RegexOption.IGNORE_CASE
     )
 
-    private val MERCHANT_REGEX = Regex(
-        """(?:paid to|sent to|to|at|towards)\s+([A-Za-z0-9 &._-]{2,32})""",
-        RegexOption.IGNORE_CASE
-    )
+    fun parse(title: String, body: String, timestampMs: Long = System.currentTimeMillis()): ParsedTransaction? {
+        val combined = "$title $body".trim()
+        if (combined.length < 12) return null
 
-    private val SUBSCRIPTION_MERCHANTS = listOf(
-        "netflix", "spotify", "youtube", "amazon prime", "hotstar", "jiohotstar",
-        "sony liv", "zee5", "apple", "google one", "icloud", "chatgpt", "openai",
-        "swiggy one", "zomato gold", "cult", "gym", "airtel", "jiofiber", "act fibernet"
-    )
+        val lower = combined.lowercase(Locale.ROOT)
 
-    fun parse(title: String, body: String, timestamp: Long = System.currentTimeMillis()): ParsedPayment? {
-        val fullText = "$title $body".trim()
-        val lower = fullText.lowercase(Locale.ROOT)
-
-        if (fullText.isBlank()) return null
+        // 1. Block OTPs, promos, statements, failed txns, and balance alerts
         if (IGNORE_KEYWORDS.any { lower.contains(it) }) return null
 
-        val amountMatch = AMOUNT_REGEX.find(fullText) ?: return null
-        val amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
-        if (amount <= 0.0 || amount > 10_00_000.0) return null
+        // 2. Require a real bank/UPI/card marker so random SMS with "Rs." are ignored
+        if (ACCOUNT_OR_UPI_MARKERS.none { lower.contains(it) }) return null
 
+        // 3. Extract transaction amount (ignore absurdly large promo/limit numbers > 10 Lakh)
+        val match = AMOUNT_REGEX.find(combined) ?: return null
+        val rawAmt = match.groupValues[1].replace(",", "")
+        val amount = rawAmt.toDoubleOrNull() ?: return null
+        if (amount <= 0.0 || amount > 1000000.0) return null
+
+        // 4. Determine transaction direction
         val isSelf = SELF_TRANSFER_KEYWORDS.any { lower.contains(it) }
         val isDebit = DEBIT_KEYWORDS.any { lower.contains(it) }
         val isCredit = CREDIT_KEYWORDS.any { lower.contains(it) }
@@ -69,50 +77,72 @@ object TransactionParser {
             isSelf -> TxType.SELF_TRANSFER
             isDebit -> TxType.DEBIT
             isCredit && !isDebit -> TxType.CREDIT
-            lower.contains("paid") || lower.contains("sent") -> TxType.DEBIT
             else -> return null
         }
 
+        // 5. Extract clean merchant / payee name
         val rawMerchant = extractMerchant(title, body)
-        val normalized = normalizeMerchant(rawMerchant)
-        val isSub = SUBSCRIPTION_MERCHANTS.any { normalized.contains(it) } || lower.contains("autopay") || lower.contains("mandate")
-        val category = inferCategory(normalized, lower, isSub)
+        val cleanMerchant = sanitizeMerchantName(rawMerchant)
+        val normalizedKey = normalizeMerchant(cleanMerchant)
+        val category = classifyCategory(normalizedKey, lower)
+        val isSub = isKnownSubscriptionMerchant(normalizedKey, lower)
 
-        val fiveMinBucket = timestamp / (5 * 60 * 1000L)
-        val dedupHash = sha256("${amount.toInt()}_${type.name}_${normalized}_$fiveMinBucket")
+        // Deduplicate by amount + normalized merchant + 10-minute bucket
+        val timeBucket = timestampMs / (10 * 60 * 1000L)
+        val dedupHash = sha256("${amount}_${normalizedKey}_${type.name}_$timeBucket")
 
-        return ParsedPayment(
+        return ParsedTransaction(
             amount = amount,
-            merchant = rawMerchant,
-            normalizedKey = normalized,
+            merchant = cleanMerchant,
+            normalizedKey = normalizedKey,
             type = type,
             category = category,
             dedupHash = dedupHash,
-            isKnownSubscription = isSub || category == TxCategory.EMI
+            isKnownSubscription = isSub
         )
     }
 
     private fun extractMerchant(title: String, body: String): String {
-        val m1 = MERCHANT_REGEX.find(body)?.groupValues?.getOrNull(1)
-        val m2 = MERCHANT_REGEX.find(title)?.groupValues?.getOrNull(1)
-        val candidate = (m1 ?: m2 ?: title)
-            .replace(Regex("""\b(upi|ref|no|txn|id|on|via|using|bank|a/c)\b.*""", RegexOption.IGNORE_CASE), "")
+        val patterns = listOf(
+            Regex("""(?:paid to|sent to|to|at|towards|trf to|for)\s+([A-Za-z0-9 &._-]{2,32})""", RegexOption.IGNORE_CASE),
+            Regex("""(?:vpa|upi)\s*[:/-]?\s*([A-Za-z0-9._-]+@[A-Za-z]+)""", RegexOption.IGNORE_CASE),
+            Regex("""info[:\s-]+([A-Za-z0-9 &._-]{2,32})""", RegexOption.IGNORE_CASE)
+        )
+        for (regex in patterns) {
+            val m = regex.find(body) ?: regex.find(title)
+            if (m != null) {
+                val candidate = m.groupValues[1].trim()
+                if (candidate.isNotBlank()) return candidate
+            }
+        }
+        val cleanTitle = title.replace(Regex("""^[A-Z]{2}-[A-Z0-9]+$"""), "").trim()
+        return cleanTitle.ifBlank { "UPI / Bank Debit" }
+    }
+
+    private fun sanitizeMerchantName(raw: String): String {
+        val stripped = raw
+            .replace(Regex("""\b(on|via|upi|ref|no|txn|utr|id|avl|bal|rs|inr|view|http\S*)\b.*""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""[^A-Za-z0-9 @&._-]"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
-        return candidate.ifBlank { "UPI Payment" }.take(28)
+            .trim('.', '-', '_')
+
+        if (stripped.length < 2 || stripped.equals("view", ignoreCase = true) || stripped.all { it.isDigit() }) {
+            return "UPI / Bank Debit"
+        }
+        return stripped.take(28)
     }
 
     fun normalizeMerchant(name: String): String {
         return name.lowercase(Locale.ROOT)
+            .replace(Regex("""@.*"""), "")
             .replace(Regex("""[^a-z0-9]"""), "")
-            .take(20)
-            .ifBlank { "upipayment" }
+            .ifBlank { "upidebit" }
     }
 
-    private fun inferCategory(normalized: String, fullLowerText: String, isSub: Boolean): TxCategory {
+    private fun classifyCategory(normalized: String, fullLowerText: String): TxCategory {
         if (listOf(
-                "zerodha", "groww", "upstox", "angelone", "angelbroking", "kuvera",
-                "coin", "paytmmoney", "indmoney", "icicidirect", "hdfcsec", "kotaksec",
-                "motilal", "sbimf", "hdfcmf", "nippon", "axisamc", "paragparikh",
+                "zerodha", "groww", "upstox", "angelone", "kuvera", "coin", "indmoney",
                 "cams", "kfintech", "nse", "bse", "cdsl", "nsdl", "mutualfund", "sip"
             ).any { normalized.contains(it) || fullLowerText.contains(it) }
         ) return TxCategory.SHARES_MF
@@ -125,68 +155,68 @@ object TransactionParser {
 
         if (listOf(
                 "emi", "loan", "bajajfin", "bajajfinance", "homecredit", "tatacapital",
-                "idfcfirst", "slice", "lazypay", "simpl", "kreditbee", "navi", "kissht",
-                "nach", "ecs"
+                "idfcfirst", "slice", "lazypay", "simpl", "kreditbee", "navi", "kissht"
             ).any { normalized.contains(it) || fullLowerText.contains(it) }
         ) return TxCategory.EMI
 
         if (listOf(
-                "udemy", "coursera", "unacademy", "physicswallah", "byju", "vedantu",
-                "scaler", "upgrad", "simplilearn", "school", "college", "university",
-                "tuition", "institute", "academy", "book", "stationery", "exam", "fees"
+                "netflix", "spotify", "prime", "hotstar", "youtube", "apple", "googleplay",
+                "sonyliv", "zee5", "jiocinema", "icloud", "chatgpt", "openai"
             ).any { normalized.contains(it) || fullLowerText.contains(it) }
-        ) return TxCategory.EDUCATION
+        ) return TxCategory.SUBSCRIPTION
 
         if (listOf(
-                "bookmyshow", "bms", "pvr", "inox", "cinepolis", "district", "paytminsider",
-                "gaming", "steam", "playstation", "xbox", "bowling", "arcade", "club",
-                "pub", "brewery", "resort", "amusement", "wonderla", "imagica"
+                "swiggy", "zomato", "dominos", "mcdonald", "kfc", "starbucks", "cafe",
+                "restaurant", "food", "bakery", "chai", "eatclub", "burger"
+            ).any { normalized.contains(it) || fullLowerText.contains(it) }
+        ) return TxCategory.FOOD
+
+        if (listOf(
+                "blinkit", "zepto", "instamart", "bigbasket", "dmart", "reliance",
+                "grocery", "supermarket", "milk", "kirana", "jiomart"
+            ).any { normalized.contains(it) || fullLowerText.contains(it) }
+        ) return TxCategory.GROCERIES
+
+        if (listOf(
+                "uber", "ola", "rapido", "metro", "irctc", "redbus", "petrol", "fuel",
+                "hpcl", "bpcl", "iocl", "shell", "fastag", "parking"
+            ).any { normalized.contains(it) || fullLowerText.contains(it) }
+        ) return TxCategory.TRAVEL
+
+        if (listOf(
+                "amazon", "flipkart", "myntra", "ajio", "nykaa", "meesho", "croma", "decathlon"
+            ).any { normalized.contains(it) || fullLowerText.contains(it) }
+        ) return TxCategory.SHOPPING
+
+        if (listOf(
+                "airtel", "jio", "vi", "bsnl", "electricity", "bescom", "mahavitaran",
+                "tata power", "water", "gas", "broadband", "actfibernet", "recharge", "bill"
+            ).any { normalized.contains(it) || fullLowerText.contains(it) }
+        ) return TxCategory.BILLS
+
+        if (listOf(
+                "pharmacy", "apollo", "medplus", "1mg", "pharmeasy", "hospital", "clinic", "doctor"
+            ).any { normalized.contains(it) || fullLowerText.contains(it) }
+        ) return TxCategory.HEALTH
+
+        if (listOf(
+                "bookmyshow", "pvr", "inox", "cinema", "movie", "steam", "playstation"
             ).any { normalized.contains(it) || fullLowerText.contains(it) }
         ) return TxCategory.FUN
 
         if (listOf(
-                "blinkit", "zepto", "instamart", "dmart", "bigbasket", "bbdaily",
-                "jiomart", "naturebasket", "more", "reliancefresh", "spencer",
-                "grocery", "groceries", "kirana", "supermarket", "mart", "dairy",
-                "milk", "amul", "countrydelight", "vegetables", "fruits"
+                "udemy", "coursera", "unacademy", "byjus", "physicswallah", "school", "college", "tuition"
             ).any { normalized.contains(it) || fullLowerText.contains(it) }
-        ) return TxCategory.GROCERIES
-
-        if (isSub) return TxCategory.SUBSCRIPTION
-
-        if (listOf(
-                "swiggy", "zomato", "eatsure", "magicpin", "chai", "cafe", "coffee",
-                "starbucks", "restaurant", "hotel", "bakery", "domino", "pizzahut",
-                "kfc", "mcd", "burgerking", "biryani", "sweet", "dhaba", "canteen"
-            ).any { normalized.contains(it) }
-        ) return TxCategory.FOOD
-
-        if (listOf(
-                "uber", "ola", "rapido", "nammayatri", "metro", "irctc", "redbus",
-                "makemytrip", "goibibo", "indigo", "airindia", "petrol", "diesel",
-                "fuel", "hpcl", "bpcl", "ioc", "shell", "fastag", "parking"
-            ).any { normalized.contains(it) }
-        ) return TxCategory.TRAVEL
-
-        if (listOf(
-                "bescom", "mahavitaran", "adani", "tatapower", "electricity", "water",
-                "gas", "igl", "mgl", "broadband", "recharge", "airtel", "jio", "vi", "bsnl"
-            ).any { normalized.contains(it) }
-        ) return TxCategory.BILLS
-
-        if (listOf(
-                "amazon", "flipkart", "myntra", "ajio", "meesho", "nykaa", "tatacliq",
-                "croma", "reliancedigital", "vijaysales", "decathlon", "zudio", "westside"
-            ).any { normalized.contains(it) }
-        ) return TxCategory.SHOPPING
-
-        if (listOf(
-                "apollo", "medplus", "pharmeasy", "1mg", "netmeds", "hospital",
-                "clinic", "pharmacy", "chemist", "medical", "diagnostic", "lalpath"
-            ).any { normalized.contains(it) }
-        ) return TxCategory.HEALTH
+        ) return TxCategory.EDUCATION
 
         return TxCategory.OTHER
+    }
+
+    private fun isKnownSubscriptionMerchant(normalized: String, fullLowerText: String): Boolean {
+        return listOf(
+            "netflix", "spotify", "prime", "hotstar", "youtube", "icloud",
+            "chatgpt", "autopay", "mandate", "sip", "emi"
+        ).any { normalized.contains(it) || fullLowerText.contains(it) }
     }
 
     private fun sha256(input: String): String {

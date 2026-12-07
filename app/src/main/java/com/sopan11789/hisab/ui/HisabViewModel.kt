@@ -153,7 +153,14 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HisabUiState())
 
     init {
-        syncSmsInbox(silent = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!prefs.getBoolean("v2_clean_parser_migrated", false)) {
+                dao.clearAllTransactions()
+                dao.clearAllSubscriptions()
+                prefs.edit().putBoolean("v2_clean_parser_migrated", true).apply()
+            }
+            syncSmsInbox(silent = true)
+        }
     }
 
     fun previousMonth() {
@@ -180,6 +187,14 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         _listenerEnabled.value = checkNotificationAccess(app)
         _smsGranted.value = checkSmsPermission(app)
         syncSmsInbox(silent = false)
+    }
+
+    fun resetAndResyncMonth() {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.clearAllTransactions()
+            dao.clearAllSubscriptions()
+            syncSmsInbox(silent = false)
+        }
     }
 
     fun syncSmsInbox(silent: Boolean = false) {
@@ -234,7 +249,7 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (!silent) {
                     _lastSyncMessage.value = if (addedCount > 0) {
-                        "Synced $addedCount new debit(s) for ${_selectedMonth.value.format(monthFormatter)}"
+                        "Synced $addedCount debit(s) for ${_selectedMonth.value.format(monthFormatter)}"
                     } else {
                         "Up to date for ${_selectedMonth.value.format(monthFormatter)}"
                     }
