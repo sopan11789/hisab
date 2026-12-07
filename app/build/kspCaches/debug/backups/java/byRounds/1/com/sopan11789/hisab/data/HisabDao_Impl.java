@@ -329,13 +329,15 @@ public final class HisabDao_Impl implements HisabDao {
   }
 
   @Override
-  public Flow<List<TransactionEntity>> observeTransactionsInRange(final long startMs,
-      final long endMs) {
-    final String _sql = "SELECT * FROM transactions WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp DESC";
-    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 2);
+  public Flow<List<TransactionEntity>> observeTransactionsByTypeInRange(final TxType txType,
+      final long startMs, final long endMs) {
+    final String _sql = "SELECT * FROM transactions WHERE type = ? AND timestamp >= ? AND timestamp < ? ORDER BY timestamp DESC";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 3);
     int _argIndex = 1;
-    _statement.bindLong(_argIndex, startMs);
+    _statement.bindString(_argIndex, __TxType_enumToString(txType));
     _argIndex = 2;
+    _statement.bindLong(_argIndex, startMs);
+    _argIndex = 3;
     _statement.bindLong(_argIndex, endMs);
     return CoroutinesRoom.createFlow(__db, false, new String[] {"transactions"}, new Callable<List<TransactionEntity>>() {
       @Override
@@ -431,12 +433,15 @@ public final class HisabDao_Impl implements HisabDao {
   }
 
   @Override
-  public Flow<Double> observeMonthSpendInRange(final long startMs, final long endMs) {
-    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = 'DEBIT' AND timestamp >= ? AND timestamp < ?";
-    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 2);
+  public Flow<Double> observeMonthTotalByTypeInRange(final TxType txType, final long startMs,
+      final long endMs) {
+    final String _sql = "SELECT COALESCE(SUM(amount), 0.0) FROM transactions WHERE type = ? AND timestamp >= ? AND timestamp < ?";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 3);
     int _argIndex = 1;
-    _statement.bindLong(_argIndex, startMs);
+    _statement.bindString(_argIndex, __TxType_enumToString(txType));
     _argIndex = 2;
+    _statement.bindLong(_argIndex, startMs);
+    _argIndex = 3;
     _statement.bindLong(_argIndex, endMs);
     return CoroutinesRoom.createFlow(__db, false, new String[] {"transactions"}, new Callable<Double>() {
       @Override
@@ -501,13 +506,15 @@ public final class HisabDao_Impl implements HisabDao {
   }
 
   @Override
-  public Flow<List<CategoryTotal>> observeCategoryTotalsInRange(final long startMs,
-      final long endMs) {
-    final String _sql = "SELECT category, SUM(amount) as total FROM transactions WHERE type = 'DEBIT' AND timestamp >= ? AND timestamp < ? GROUP BY category ORDER BY total DESC";
-    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 2);
+  public Flow<List<CategoryTotal>> observeCategoryTotalsByTypeInRange(final TxType txType,
+      final long startMs, final long endMs) {
+    final String _sql = "SELECT category, SUM(amount) as total FROM transactions WHERE type = ? AND timestamp >= ? AND timestamp < ? GROUP BY category ORDER BY total DESC";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 3);
     int _argIndex = 1;
-    _statement.bindLong(_argIndex, startMs);
+    _statement.bindString(_argIndex, __TxType_enumToString(txType));
     _argIndex = 2;
+    _statement.bindLong(_argIndex, startMs);
+    _argIndex = 3;
     _statement.bindLong(_argIndex, endMs);
     return CoroutinesRoom.createFlow(__db, false, new String[] {"transactions"}, new Callable<List<CategoryTotal>>() {
       @Override

@@ -46,6 +46,7 @@ fun HisabDashboardScreen(
     onDeleteTx: (TransactionEntity) -> Unit,
     onChangeCategory: (TransactionEntity, TxCategory) -> Unit,
     onSelectFilterCategory: (TxCategory?) -> Unit,
+    onSelectTxType: (TxType) -> Unit,
     onRefreshSms: () -> Unit,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -100,7 +101,7 @@ fun HisabDashboardScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh & Sync SMS Debits",
+                                contentDescription = "Refresh & Sync SMS",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -128,7 +129,7 @@ fun HisabDashboardScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 96.dp, top = 4.dp)
         ) {
             item {
@@ -141,7 +142,16 @@ fun HisabDashboardScreen(
             }
 
             item {
-                SafeToSpendHeroCard(
+                DebitCreditToggleBar(
+                    selectedType = state.selectedTxType,
+                    debitTotal = state.spentThisMonth,
+                    creditTotal = state.gainedThisMonth,
+                    onSelectType = onSelectTxType
+                )
+            }
+
+            item {
+                SummaryHeroCard(
                     state = state,
                     onEditBudgetClick = { showBudgetDialog = true }
                 )
@@ -156,7 +166,11 @@ fun HisabDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Category Spending (${state.selectedMonthLabel})",
+                                text = if (state.selectedTxType == TxType.DEBIT) {
+                                    "Spend by Category (${state.selectedMonthLabel})"
+                                } else {
+                                    "Received by Category (${state.selectedMonthLabel})"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -202,7 +216,7 @@ fun HisabDashboardScreen(
                 }
             }
 
-            if (state.subscriptions.isNotEmpty()) {
+            if (state.selectedTxType == TxType.DEBIT && state.subscriptions.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -225,17 +239,18 @@ fun HisabDashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val sectionPrefix = if (state.selectedTxType == TxType.DEBIT) "Debits" else "Credits / Received"
                     Text(
                         text = if (state.selectedFilterCategory != null) {
                             "${state.selectedFilterCategory.emoji} ${state.selectedFilterCategory.label}"
                         } else {
-                            "Debits in ${state.selectedMonthLabel}"
+                            "$sectionPrefix in ${state.selectedMonthLabel}"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Tap item to change category",
+                        text = "Tap item for SMS & category",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -246,6 +261,7 @@ fun HisabDashboardScreen(
                 item {
                     EmptyTransactionsCard(
                         monthLabel = state.selectedMonthLabel,
+                        isCredit = state.selectedTxType == TxType.CREDIT,
                         onSyncClick = onRefreshSms
                     )
                 }
@@ -263,6 +279,7 @@ fun HisabDashboardScreen(
 
     if (showAddSheet) {
         AddManualExpenseSheet(
+            isCredit = state.selectedTxType == TxType.CREDIT,
             onDismiss = { showAddSheet = false },
             onSave = { amt, title, cat ->
                 onAddManual(amt, title, cat)
@@ -309,7 +326,7 @@ private fun MonthSelectorBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -342,16 +359,62 @@ private fun MonthSelectorBar(
 }
 
 @Composable
-private fun SafeToSpendHeroCard(
+private fun DebitCreditToggleBar(
+    selectedType: TxType,
+    debitTotal: Double,
+    creditTotal: Double,
+    onSelectType: (TxType) -> Unit
+) {
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        SegmentedButton(
+            selected = selectedType == TxType.DEBIT,
+            onClick = { onSelectType(TxType.DEBIT) },
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            icon = {}
+        ) {
+            Text(
+                text = "Spend (${formatRupee(debitTotal)})",
+                fontWeight = if (selectedType == TxType.DEBIT) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        SegmentedButton(
+            selected = selectedType == TxType.CREDIT,
+            onClick = { onSelectType(TxType.CREDIT) },
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            icon = {}
+        ) {
+            Text(
+                text = "Gain / Received (${formatRupee(creditTotal)})",
+                fontWeight = if (selectedType == TxType.CREDIT) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryHeroCard(
     state: HisabUiState,
     onEditBudgetClick: () -> Unit
 ) {
+    val isCreditMode = state.selectedTxType == TxType.CREDIT
+
     val gradientColors by animateColorAsState(
-        targetValue = if (state.isOverMonthlyBudget) Color(0xFFB3261E) else Color(0xFF0F6B58),
+        targetValue = when {
+            isCreditMode -> Color(0xFF1565C0)
+            state.isOverMonthlyBudget -> Color(0xFFB3261E)
+            else -> Color(0xFF0F6B58)
+        },
         label = "heroColor"
     )
-    val secondaryGradient = if (state.isOverMonthlyBudget) Color(0xFF7D1914) else Color(0xFF094236)
-    val monthProgress = (state.spentThisMonth / state.monthlyBudget).coerceIn(0.0, 1.0).toFloat()
+    val secondaryGradient = when {
+        isCreditMode -> Color(0xFF0D47A1)
+        state.isOverMonthlyBudget -> Color(0xFF7D1914)
+        else -> Color(0xFF094236)
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -363,100 +426,123 @@ private fun SafeToSpendHeroCard(
                 .background(Brush.linearGradient(listOf(gradientColors, secondaryGradient)))
                 .padding(20.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            if (isCreditMode) {
+                val netFlow = state.gainedThisMonth - state.spentThisMonth
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Total Debit (${state.selectedMonthLabel})",
+                        text = "Total Received / Gain (${state.selectedMonthLabel})",
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelLarge
                     )
-                    Surface(
-                        onClick = onEditBudgetClick,
-                        color = Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50)
+                    Text(
+                        text = "+${formatRupee(state.gainedThisMonth)}",
+                        color = Color.White,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Total Spend: ${formatRupee(state.spentThisMonth)} · Net: ${if (netFlow >= 0) "+" else ""}${formatRupee(netFlow)}",
+                        color = Color.White.copy(alpha = 0.9f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            } else {
+                val monthProgress = (state.spentThisMonth / state.monthlyBudget).coerceIn(0.0, 1.0).toFloat()
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Budget: ${formatRupee(state.monthlyBudget)} ✎",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            text = "Total Debit / Spend (${state.selectedMonthLabel})",
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelLarge
                         )
-                    }
-                }
-
-                Text(
-                    text = formatRupee(state.spentThisMonth),
-                    color = Color.White,
-                    fontSize = 38.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-
-                Text(
-                    text = if (state.isCurrentMonth) {
-                        if (state.isOverMonthlyBudget) {
-                            "Over monthly budget by ${formatRupee(state.overBudgetAmount)} · ${state.daysLeftInMonth} days left"
-                        } else {
-                            "Safe today: ${formatRupee(state.safeToSpendToday)} · Spent today: ${formatRupee(state.spentToday)}"
-                        }
-                    } else {
-                        "Historical monthly total for ${state.selectedMonthLabel}"
-                    },
-                    color = Color.White.copy(alpha = 0.9f),
-                    style = MaterialTheme.typography.bodySmall
-                )
-
-                LinearProgressIndicator(
-                    progress = { monthProgress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(50)),
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.25f)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (state.isCurrentMonth) "${state.daysLeftInMonth} days left in month" else "Closed month",
-                        color = Color.White.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    Text(
-                        text = "${(monthProgress * 100).toInt()}% of budget used",
-                        color = Color.White.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-
-                if (state.investedThisMonth > 0) {
-                    Surface(
-                        color = Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            onClick = onEditBudgetClick,
+                            color = Color.White.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(50)
                         ) {
                             Text(
-                                text = "📈 Included Investments (Shares / MF / SIP)",
+                                text = "Budget: ${formatRupee(state.monthlyBudget)} ✎",
                                 color = Color.White,
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
-                            Text(
-                                text = formatRupee(state.investedThisMonth),
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                        }
+                    }
+
+                    Text(
+                        text = formatRupee(state.spentThisMonth),
+                        color = Color.White,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+
+                    Text(
+                        text = if (state.isCurrentMonth) {
+                            if (state.isOverMonthlyBudget) {
+                                "Over monthly budget by ${formatRupee(state.overBudgetAmount)} · ${state.daysLeftInMonth} days left"
+                            } else {
+                                "Safe today: ${formatRupee(state.safeToSpendToday)} · Spent today: ${formatRupee(state.spentToday)}"
+                            }
+                        } else {
+                            "Historical monthly spend for ${state.selectedMonthLabel}"
+                        },
+                        color = Color.White.copy(alpha = 0.9f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    LinearProgressIndicator(
+                        progress = { monthProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(50)),
+                        color = Color.White,
+                        trackColor = Color.White.copy(alpha = 0.25f)
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (state.isCurrentMonth) "${state.daysLeftInMonth} days left in month" else "Closed month",
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            text = "${(monthProgress * 100).toInt()}% of budget used",
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+
+                    if (state.investedThisMonth > 0) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "📈 Included Investments (Shares / MF / SIP)",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Text(
+                                    text = formatRupee(state.investedThisMonth),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
                 }
@@ -496,7 +582,7 @@ private fun AutoCaptureSetupCard(
                 )
             }
             Text(
-                text = "Enable SMS Inbox Sync (reads all debits on app open & refresh) and Notification Access (captures live UPI popups).",
+                text = "Enable SMS Inbox Sync (reads all debits & credits on app open & refresh) and Notification Access (captures live UPI popups).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
             )
@@ -630,6 +716,7 @@ private fun TransactionRowCard(
 @Composable
 private fun EmptyTransactionsCard(
     monthLabel: String,
+    isCredit: Boolean,
     onSyncClick: () -> Unit
 ) {
     Card(
@@ -644,14 +731,14 @@ private fun EmptyTransactionsCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("🧾", fontSize = 36.sp)
+            Text(if (isCredit) "💰" else "🧾", fontSize = 36.sp)
             Text(
-                text = "No debits found for $monthLabel",
+                text = if (isCredit) "No credits / received money in $monthLabel" else "No debits found for $monthLabel",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                text = "Tap below to scan your SMS inbox for bank & UPI debits in $monthLabel.",
+                text = "Tap below to scan your SMS inbox for bank & UPI alerts in $monthLabel.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -668,12 +755,13 @@ private fun EmptyTransactionsCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddManualExpenseSheet(
+    isCredit: Boolean,
     onDismiss: () -> Unit,
     onSave: (Double, String, TxCategory) -> Unit
 ) {
     var amountText by remember { mutableStateOf("") }
     var merchantText by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(TxCategory.GROCERIES) }
+    var selectedCategory by remember { mutableStateOf(if (isCredit) TxCategory.TRANSFER else TxCategory.GROCERIES) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -682,7 +770,11 @@ private fun AddManualExpenseSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Add Expense / Investment", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text(
+                text = if (isCredit) "Add Received / Gain Entry" else "Add Expense / Investment",
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp
+            )
 
             OutlinedTextField(
                 value = amountText,
@@ -696,7 +788,7 @@ private fun AddManualExpenseSheet(
             OutlinedTextField(
                 value = merchantText,
                 onValueChange = { merchantText = it },
-                label = { Text("Description / Fund / Shop (optional)") },
+                label = { Text(if (isCredit) "Sender / Source (optional)" else "Description / Fund / Shop (optional)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -742,7 +834,7 @@ private fun MonthlyBudgetDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "All account debits (expenses, EMI, Shares & Mutual Funds) count toward your monthly total and break down by category below.",
+                    "All account debits (expenses, transfers, EMI, Shares & Mutual Funds) count toward your monthly spend total and break down by category below.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(
@@ -773,19 +865,34 @@ private fun CategoryPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Category for ${tx.merchant}") },
+        title = { Text("${tx.merchant} (${formatRupee(tx.amount)})") },
         text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                items(TxCategory.entries) { cat ->
-                    TextButton(
-                        onClick = { onSelectCategory(cat) },
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tx.rawSnippet.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        Text(
+                            text = tx.rawSnippet,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+                LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                    items(TxCategory.entries) { cat ->
+                        TextButton(
+                            onClick = { onSelectCategory(cat) },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("${cat.emoji}  ${cat.label}", style = MaterialTheme.typography.bodyLarge)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${cat.emoji}  ${cat.label}", style = MaterialTheme.typography.bodyLarge)
+                            }
                         }
                     }
                 }

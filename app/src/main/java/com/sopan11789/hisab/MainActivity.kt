@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
                     onDeleteTx = vm::deleteTransaction,
                     onChangeCategory = vm::updateTransactionCategory,
                     onSelectFilterCategory = vm::selectFilterCategory,
+                    onSelectTxType = vm::selectTxType,
                     onRefreshSms = {
                         if (!state.isSmsPermissionGranted) {
                             smsPermissionLauncher.launch(Manifest.permission.READ_SMS)

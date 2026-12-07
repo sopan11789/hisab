@@ -26,11 +26,13 @@ import kotlin.math.max
 
 data class HisabUiState(
     val selectedMonthLabel: String = "",
+    val selectedTxType: TxType = TxType.DEBIT,
     val isCurrentMonth: Boolean = true,
     val canGoNextMonth: Boolean = false,
     val monthlyBudget: Double = 15000.0,
     val spentToday: Double = 0.0,
     val spentThisMonth: Double = 0.0,
+    val gainedThisMonth: Double = 0.0,
     val investedThisMonth: Double = 0.0,
     val safeToSpendToday: Double = 500.0,
     val daysLeftInMonth: Int = 15,
@@ -53,6 +55,7 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = HisabDatabase.getInstance(application).hisabDao()
 
     private val _selectedMonth = MutableStateFlow(YearMonth.now())
+    private val _selectedTxType = MutableStateFlow(TxType.DEBIT)
     private val _monthlyBudget = MutableStateFlow(prefs.getFloat("monthly_budget", 15000f).toDouble())
     private val _listenerEnabled = MutableStateFlow(checkNotificationAccess(application))
     private val _smsGranted = MutableStateFlow(checkSmsPermission(application))
@@ -72,22 +75,31 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         return start to end
     }
 
-    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+    private data class MonthBundle(
+        val debitTotal: Double,
+        val creditTotal: Double,
+        val investedTotal: Double,
+        val categories: List<CategoryTotal>,
+        val txs: List<TransactionEntity>
+    )
 
-    private val monthDataFlow = _selectedMonth.flatMapLatest { ym ->
-        val (startMs, endMs) = monthRangeMs(ym)
-        combine(
-            dao.observeMonthSpendInRange(startMs, endMs),
-            dao.observeMonthInvestedInRange(startMs, endMs),
-            dao.observeCategoryTotalsInRange(startMs, endMs),
-            dao.observeTransactionsInRange(startMs, endMs)
-        ) { spend, invested, cats, txs ->
-            Quad(spend, invested, cats, txs)
+    private val monthDataFlow = combine(_selectedMonth, _selectedTxType) { ym, txType -> ym to txType }
+        .flatMapLatest { (ym, txType) ->
+            val (startMs, endMs) = monthRangeMs(ym)
+            combine(
+                dao.observeMonthTotalByTypeInRange(TxType.DEBIT, startMs, endMs),
+                dao.observeMonthTotalByTypeInRange(TxType.CREDIT, startMs, endMs),
+                dao.observeMonthInvestedInRange(startMs, endMs),
+                dao.observeCategoryTotalsByTypeInRange(txType, startMs, endMs),
+                dao.observeTransactionsByTypeInRange(txType, startMs, endMs)
+            ) { debitSum, creditSum, invested, cats, txs ->
+                MonthBundle(debitSum, creditSum, invested, cats, txs)
+            }
         }
-    }
 
     val uiState: StateFlow<HisabUiState> = combine(
         _selectedMonth,
+        _selectedTxType,
         _monthlyBudget,
         dao.observeTodaySpendOnly(startOfTodayMs),
         monthDataFlow,
@@ -99,24 +111,19 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         _lastSyncMessage
     ) { values ->
         val ym = values[0] as YearMonth
-        val budget = values[1] as Double
-        val todaySpent = values[2] as Double
+        val txType = values[1] as TxType
+        val budget = values[2] as Double
+        val todaySpent = values[3] as Double
+        val bundle = values[4] as MonthBundle
         @Suppress("UNCHECKED_CAST")
-        val quad = values[3] as Quad<Double, Double, List<CategoryTotal>, List<TransactionEntity>>
-        @Suppress("UNCHECKED_CAST")
-        val subs = values[4] as List<SubscriptionEntity>
-        val listenerOk = values[5] as Boolean
-        val smsOk = values[6] as Boolean
-        val filterCat = values[7] as TxCategory?
-        val syncing = values[8] as Boolean
-        val syncMsg = values[9] as String?
+        val subs = values[5] as List<SubscriptionEntity>
+        val listenerOk = values[6] as Boolean
+        val smsOk = values[7] as Boolean
+        val filterCat = values[8] as TxCategory?
+        val syncing = values[9] as Boolean
+        val syncMsg = values[10] as String?
 
-        val monthSpent = quad.first
-        val monthInvested = quad.second
-        val catTotals = quad.third
-        val allTxs = quad.fourth
-
-        val filteredTxs = if (filterCat == null) allTxs else allTxs.filter { it.category == filterCat }
+        val filteredTxs = if (filterCat == null) bundle.txs else bundle.txs.filter { it.category == filterCat }
 
         val currentYm = YearMonth.now()
         val isCurrent = ym == currentYm
@@ -124,29 +131,31 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         val totalDays = ym.lengthOfMonth()
         val remainingDaysIncludingToday = if (isCurrent) max(1, totalDays - today.dayOfMonth + 1) else totalDays
 
-        val spentBeforeToday = if (isCurrent) max(0.0, monthSpent - todaySpent) else monthSpent
+        val spentBeforeToday = if (isCurrent) max(0.0, bundle.debitTotal - todaySpent) else bundle.debitTotal
         val remainingAtStartOfToday = budget - spentBeforeToday
         val dailyAllowance = max(0.0, remainingAtStartOfToday / remainingDaysIncludingToday)
-        val safeLeftToday = if (isCurrent) max(0.0, dailyAllowance - todaySpent) else max(0.0, budget - monthSpent)
+        val safeLeftToday = if (isCurrent) max(0.0, dailyAllowance - todaySpent) else max(0.0, budget - bundle.debitTotal)
 
         HisabUiState(
             selectedMonthLabel = ym.format(monthFormatter),
+            selectedTxType = txType,
             isCurrentMonth = isCurrent,
             canGoNextMonth = ym.isBefore(currentYm),
             monthlyBudget = budget,
             spentToday = todaySpent,
-            spentThisMonth = monthSpent,
-            investedThisMonth = monthInvested,
+            spentThisMonth = bundle.debitTotal,
+            gainedThisMonth = bundle.creditTotal,
+            investedThisMonth = bundle.investedTotal,
             safeToSpendToday = safeLeftToday,
             daysLeftInMonth = remainingDaysIncludingToday,
-            isOverMonthlyBudget = monthSpent > budget,
-            overBudgetAmount = max(0.0, monthSpent - budget),
+            isOverMonthlyBudget = bundle.debitTotal > budget,
+            overBudgetAmount = max(0.0, bundle.debitTotal - budget),
             isListenerEnabled = listenerOk,
             isSmsPermissionGranted = smsOk,
             isSyncing = syncing,
             lastSyncMessage = syncMsg,
             selectedFilterCategory = filterCat,
-            categoryTotals = catTotals,
+            categoryTotals = bundle.categories,
             transactions = filteredTxs,
             subscriptions = subs
         )
@@ -154,12 +163,19 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            if (!prefs.getBoolean("v2_clean_parser_migrated", false)) {
+            if (!prefs.getBoolean("v6_debit_credit_migrated", false)) {
                 dao.clearAllTransactions()
                 dao.clearAllSubscriptions()
-                prefs.edit().putBoolean("v2_clean_parser_migrated", true).apply()
+                prefs.edit().putBoolean("v6_debit_credit_migrated", true).apply()
             }
             syncSmsInbox(silent = true)
+        }
+    }
+
+    fun selectTxType(type: TxType) {
+        if (_selectedTxType.value != type) {
+            _selectedCategory.value = null
+            _selectedTxType.value = type
         }
     }
 
@@ -187,14 +203,6 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         _listenerEnabled.value = checkNotificationAccess(app)
         _smsGranted.value = checkSmsPermission(app)
         syncSmsInbox(silent = false)
-    }
-
-    fun resetAndResyncMonth() {
-        viewModelScope.launch(Dispatchers.IO) {
-            dao.clearAllTransactions()
-            dao.clearAllSubscriptions()
-            syncSmsInbox(silent = false)
-        }
     }
 
     fun syncSmsInbox(silent: Boolean = false) {
@@ -227,7 +235,7 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
                         val dateMs = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
 
                         val parsed = TransactionParser.parse(sender, body, dateMs) ?: continue
-                        if (parsed.type != TxType.DEBIT) continue
+                        if (parsed.type != TxType.DEBIT && parsed.type != TxType.CREDIT) continue
 
                         val tx = TransactionEntity(
                             amount = parsed.amount,
@@ -236,7 +244,7 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
                             type = parsed.type,
                             category = parsed.category,
                             sourceApp = if (sender.isNotBlank()) "SMS ($sender)" else "Bank SMS",
-                            rawSnippet = "$sender: $body".take(160),
+                            rawSnippet = "$sender: $body".take(180),
                             timestamp = dateMs,
                             dedupHash = parsed.dedupHash,
                             isSubscription = parsed.isKnownSubscription
@@ -249,7 +257,7 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (!silent) {
                     _lastSyncMessage.value = if (addedCount > 0) {
-                        "Synced $addedCount debit(s) for ${_selectedMonth.value.format(monthFormatter)}"
+                        "Synced $addedCount new item(s) for ${_selectedMonth.value.format(monthFormatter)}"
                     } else {
                         "Up to date for ${_selectedMonth.value.format(monthFormatter)}"
                     }
@@ -273,7 +281,7 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addManualExpense(amount: Double, merchant: String, category: TxCategory) {
+    fun addManualExpense(amount: Double, merchant: String, category: TxCategory, type: TxType = _selectedTxType.value) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             val cleanMerchant = merchant.trim().ifBlank { category.label }
@@ -282,12 +290,12 @@ class HisabViewModel(application: Application) : AndroidViewModel(application) {
                     amount = amount,
                     merchant = cleanMerchant,
                     normalizedKey = TransactionParser.normalizeMerchant(cleanMerchant),
-                    type = TxType.DEBIT,
+                    type = type,
                     category = category,
                     sourceApp = "Manual",
                     rawSnippet = "Manual entry",
                     timestamp = now,
-                    dedupHash = "manual_${now}_$amount"
+                    dedupHash = "manual_${type.name}_${now}_$amount"
                 )
             )
         }
